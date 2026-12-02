@@ -11,4 +11,5 @@ Atlas anatômico 3D interativo. Detalhes em [docs/release-notes/sprint-3.md](doc
 - Painel com nome, descrição, termo do glossário e situação do sinal em LIBRAS.
 - Lista de estruturas pesquisável como alternativa ao modelo 3D.
 - Registro obrigatório de autor, fonte e licença por modelo; créditos na página.
+- Demonstração online estática no GitHub Pages (`scripts/build_static.py`).
 - API REST do atlas, 21 testes de API e 31 verificações no navegador.

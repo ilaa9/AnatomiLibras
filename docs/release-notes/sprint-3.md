@@ -9,6 +9,9 @@ gira e amplia o modelo, seleciona uma estrutura e vê nome, descrição, termo d
 do sinal em LIBRAS. Toda a funcionalidade também está disponível por uma lista de estruturas
 pesquisável, para quem não usa o modelo 3D.
 
+**Demonstração online:** https://ilaa9.github.io/AnatomiLibras/ — versão estática e somente leitura, gerada por
+`python scripts/build_static.py` e publicada na branch `gh-pages`. A versão com servidor (Flask) continua sendo a de referência.
+
 ## Novidades (histórias do backlog)
 
 | ID | História | Situação |

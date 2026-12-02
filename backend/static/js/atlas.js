@@ -1,4 +1,4 @@
-import { AtlasViewer } from "/static/js/viewer.js";
+import { AtlasViewer } from "./viewer.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -13,8 +13,13 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+// Modo estático (GitHub Pages): os dados vêm de arquivos JSON gerados por scripts/build_static.py.
+const ESTATICO = document.querySelector('meta[name="anatomilibras-modo"]')?.content === "estatico";
+
 async function api(path) {
-  const r = await fetch(path);
+  // caminhos relativos funcionam na raiz do servidor e em subcaminhos como /AnatomiLibras/
+  const rel = path.replace(/^\//, "");
+  const r = await fetch(ESTATICO ? `${rel}.json` : rel);
   if (!r.ok) throw new Error(`Falha ao carregar ${path} (${r.status})`);
   return r.json();
 }

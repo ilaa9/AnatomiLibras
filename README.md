@@ -6,6 +6,8 @@ para dar autonomia a estudantes surdos no ensino superior da área da saúde.
 **Estado atual:** Sprint 3 (atlas anatômico 3D). Veja o [changelog](CHANGELOG.md) e as
 [release notes](docs/release-notes/sprint-3.md). Toda sprint publica suas release notes em `docs/release-notes/`.
 
+**Demonstração online:** https://ilaa9.github.io/AnatomiLibras/ (versão estática, somente leitura).
+
 ## Princípios
 
 - Acessibilidade desde a arquitetura (WCAG 2.2 AA como meta).
@@ -21,6 +23,8 @@ python -m backend.app        # http://127.0.0.1:5000
 python -m pytest             # testes de API e dados
 ```
 
+Para gerar a versão estática (GitHub Pages): `python scripts/build_static.py` (saída em `site/`; publicada na branch `gh-pages`).
+
 O banco SQLite (`anatomilibras.db`) é criado e populado na primeira execução. Para outro caminho,
 defina `ANATOMILIBRAS_DB`.
 
@@ -34,6 +38,8 @@ backend/
   static/           interface (HTML, CSS e JavaScript puro)
     js/viewer.js    visualizador 3D em Canvas 2D (sem dependências)
     js/atlas.js     interface do atlas: sistemas, lista, painel e créditos
+scripts/
+  build_static.py   gera a versão estática para o GitHub Pages
 tests/
   test_api.py       testes de API e dados (pytest)
   e2e.mjs           testes no navegador (Playwright + Chrome)
