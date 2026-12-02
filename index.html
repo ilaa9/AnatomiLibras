@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="anatomilibras-modo" content="estatico">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas anatômico 3D — AnatomiLibras</title>
+  <meta name="description" content="Atlas anatômico 3D interativo integrado ao glossário em LIBRAS.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#principal">Pular para o conteúdo</a>
+
+  <header class="topo">
+    <p class="marca">AnatomiLibras</p>
+    <p class="etapa">Protótipo da Sprint 3 · Atlas 3D</p>
+  </header>
+
+  <main id="principal" tabindex="-1">
+    <h1>Atlas anatômico 3D</h1>
+    <p class="intro">
+      Escolha um sistema do corpo, gire o modelo e selecione uma estrutura para ver o nome, a descrição
+      e o sinal em LIBRAS, quando houver. Tudo o que está no modelo também está na lista de estruturas.
+    </p>
+
+    <section aria-labelledby="h-sistemas">
+      <h2 id="h-sistemas">Sistemas do corpo</h2>
+      <ul id="sistemas" class="sistemas"></ul>
+      <p id="aviso-sistema" class="aviso" role="status" hidden></p>
+    </section>
+
+    <div class="layout">
+      <section class="visualizador" aria-labelledby="h-visualizador">
+        <h2 id="h-visualizador">Visualizador 3D</h2>
+        <div class="palco">
+          <canvas id="canvas" tabindex="0" role="group" aria-roledescription="visualizador 3D"
+                  aria-label="Modelo 3D do sistema selecionado"
+                  aria-describedby="ajuda-teclado"></canvas>
+          <p id="dica" class="dica" aria-hidden="true" hidden></p>
+          <p id="carregando" class="carregando">Carregando o modelo…</p>
+        </div>
+        <div class="controles" role="toolbar" aria-label="Controles do modelo 3D">
+          <button type="button" data-acao="esquerda" aria-label="Girar para a esquerda">◀</button>
+          <button type="button" data-acao="direita" aria-label="Girar para a direita">▶</button>
+          <button type="button" data-acao="cima" aria-label="Girar para cima">▲</button>
+          <button type="button" data-acao="baixo" aria-label="Girar para baixo">▼</button>
+          <button type="button" data-acao="mais" aria-label="Aproximar">＋</button>
+          <button type="button" data-acao="menos" aria-label="Afastar">－</button>
+          <button type="button" data-acao="restaurar" class="largo">Restaurar vista</button>
+        </div>
+        <p id="ajuda-teclado" class="ajuda">
+          Com o modelo em foco: setas giram, Shift + setas movem, + e − ajustam o zoom, 0 restaura a vista.
+          Com o mouse ou o toque: arraste para girar, use a roda ou o gesto de pinça para o zoom.
+          Clique ou toque numa estrutura para selecioná-la.
+        </p>
+      </section>
+
+      <section class="detalhe" aria-labelledby="h-detalhe">
+        <h2 id="h-detalhe">Estrutura selecionada</h2>
+        <div id="detalhe" aria-live="polite" aria-atomic="true">
+          <p class="vazio">Nenhuma estrutura selecionada. Escolha uma no modelo ou na lista.</p>
+        </div>
+      </section>
+
+      <section class="lista" aria-labelledby="h-lista">
+        <h2 id="h-lista">Estruturas do sistema</h2>
+        <label for="busca">Buscar estrutura</label>
+        <input id="busca" type="search" autocomplete="off" placeholder="Ex.: fêmur">
+        <p id="contagem" class="ajuda" role="status"></p>
+        <ul id="estruturas" class="estruturas"></ul>
+      </section>
+    </div>
+
+    <section class="creditos" aria-labelledby="h-creditos">
+      <h2 id="h-creditos">Créditos e licenças dos modelos</h2>
+      <p>
+        Os modelos são esquemáticos, feitos para fins didáticos, e não substituem um atlas de referência.
+        Nenhum modelo entra no atlas sem fonte, autor e licença registrados.
+      </p>
+      <ul id="creditos"></ul>
+    </section>
+  </main>
+
+  <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
+  <script type="module" src="static/js/atlas.js"></script>
+</body>
+</html>
