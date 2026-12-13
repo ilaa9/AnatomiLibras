@@ -85,3 +85,39 @@ export function renderSignBox(sign, name) {
   }
   return box;
 }
+
+// ------------------------------------------------------------------ conta (Sprint 5)
+export async function enviar(path, dados, metodo = "POST") {
+  const r = await fetch(path.replace(/^\//, ""), {
+    method: metodo,
+    headers: { "Content-Type": "application/json", "X-Requested-With": "anatomilibras" },
+    body: dados === undefined ? undefined : JSON.stringify(dados),
+  });
+  let corpo = null;
+  try { corpo = await r.json(); } catch { /* resposta sem corpo */ }
+  return { ok: r.ok, status: r.status, dados: corpo, erro: corpo?.error || (r.ok ? null : `Erro ${r.status}`) };
+}
+
+let quemPromise = null;
+// Quem está conectado (null quando ninguém ou no modo estático). Também ajusta o item de menu da conta.
+export function quemSou() {
+  if (!quemPromise) {
+    quemPromise = ESTATICO ? Promise.resolve(null)
+      : fetch("api/conta/eu").then((r) => r.json()).then((u) => (u.autenticado ? u : null)).catch(() => null);
+    quemPromise.then((u) => {
+      const link = document.getElementById("nav-conta");
+      if (!link) return;
+      if (ESTATICO) { link.textContent = "Painéis (demonstração)"; link.href = "painel.html?demo=estudante"; }
+      else if (u) { link.textContent = "Meu painel"; link.href = "painel.html"; }
+      else { link.textContent = "Entrar"; link.href = "entrar.html"; }
+    });
+  }
+  return quemPromise;
+}
+
+// Registra o acesso a um conteúdo para o painel do estudante (só quando há conta conectada).
+export async function registrar(tipo, ref) {
+  const u = await quemSou();
+  if (u) enviar("api/eventos", { tipo, ref }).catch(() => {});
+}
+quemSou();

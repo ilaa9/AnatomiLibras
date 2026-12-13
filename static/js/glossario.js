@@ -1,5 +1,5 @@
-import { makeAvatarPlayer } from "./avatar.js";
-import { $, el, api, announce, norm, renderSignBox, mediaUrl } from "./common.js";
+import { makeAvatarPlayer } from "./avatar.js?v=0.6.0";
+import { $, el, api, announce, norm, renderSignBox, mediaUrl, registrar } from "./common.js?v=0.6.0";
 
 const state = { terms: [], systems: [], q: "", system: "", lastOpened: null };
 
@@ -108,6 +108,7 @@ async function showTerm(slug) {
     box.append(section("No atlas 3D", ul));
   }
   title.focus({ preventScroll: false });
+  registrar("termo", t.slug);
   announce(`${t.name}. ${t.sign.label}.`);
 }
 

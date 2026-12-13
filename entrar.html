@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="anatomilibras-modo" content="estatico">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrar — AnatomiLibras</title>
+  <meta name="description" content="Entre ou crie sua conta de estudante no AnatomiLibras.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#principal">Pular para o conteúdo</a>
+
+  <header class="topo">
+    <p class="marca">AnatomiLibras</p>
+    <nav aria-label="Principal">
+      <ul class="menu">
+        <li><a href="index.html">Atlas 3D</a></li>
+        <li><a href="glossario.html">Glossário</a></li>
+        <li><a href="suporte.html">Suporte</a></li>
+        <li><a href="admin.html">Gestão do glossário</a></li>
+        <li><a href="entrar.html" id="nav-conta" aria-current="page">Entrar</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="principal" tabindex="-1">
+    <h1>Entrar no AnatomiLibras</h1>
+    <div id="aviso-estatico" class="aviso" hidden></div>
+    <div id="area-conta">
+      <div class="abas" role="group" aria-label="Escolha uma opção">
+        <button type="button" id="aba-entrar" aria-pressed="true">Já tenho conta</button>
+        <button type="button" id="aba-cadastro" aria-pressed="false">Criar conta de estudante</button>
+      </div>
+
+      <form id="form-entrar" class="form" novalidate>
+        <div class="campo"><label for="e-email">E-mail</label><input id="e-email" type="email" autocomplete="username" required></div>
+        <div class="campo"><label for="e-senha">Senha</label><input id="e-senha" type="password" autocomplete="current-password" required></div>
+        <button class="botao" type="submit">Entrar</button>
+        <p class="ajuda">Esqueceu a senha? Peça uma senha temporária ao administrador da sua instituição (a recuperação por e-mail ainda não está disponível).</p>
+      </form>
+
+      <form id="form-cadastro" class="form" novalidate hidden>
+        <p class="ajuda">Professores e administradores recebem a conta da própria instituição. Estudantes se cadastram com o <strong>código da turma</strong> (ou da instituição) informado pelo professor.</p>
+        <div class="campo"><label for="c-nome">Nome completo</label><input id="c-nome" type="text" autocomplete="name" required></div>
+        <div class="campo"><label for="c-email">E-mail</label><input id="c-email" type="email" autocomplete="email" required></div>
+        <div class="campo"><label for="c-senha">Senha (mínimo de 8 caracteres)</label><input id="c-senha" type="password" autocomplete="new-password" minlength="8" required></div>
+        <div class="campo"><label for="c-codigo">Código da turma ou da instituição</label><input id="c-codigo" type="text" autocomplete="off" placeholder="Ex.: TURMA-ABC234" required></div>
+        <details class="privacidade">
+          <summary>Aviso de privacidade (LGPD)</summary>
+          <p>Guardamos seu nome, e-mail, a instituição e a turma, os termos e estruturas que você abre e os resultados das atividades. Esses dados servem só para o seu painel e para o acompanhamento pelo seu professor e pela sua instituição. Você pode excluir a conta, com todo o histórico, a qualquer momento no seu painel.</p>
+        </details>
+        <label class="repetir"><input id="c-aceite" type="checkbox"><span>Li e aceito o aviso de privacidade</span></label>
+        <button class="botao" type="submit">Criar conta</button>
+      </form>
+      <p id="erro" class="erro" role="alert" hidden></p>
+    </div>
+  </main>
+
+  <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
+  <script type="module" src="static/js/entrar.js?v=0.6.0"></script>
+</body>
+</html>

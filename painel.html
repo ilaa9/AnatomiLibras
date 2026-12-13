@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="anatomilibras-modo" content="estatico">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meu painel — AnatomiLibras</title>
+  <meta name="description" content="Painel do estudante, do professor e do administrador institucional.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#principal">Pular para o conteúdo</a>
+
+  <header class="topo">
+    <p class="marca">AnatomiLibras</p>
+    <nav aria-label="Principal">
+      <ul class="menu">
+        <li><a href="index.html">Atlas 3D</a></li>
+        <li><a href="glossario.html">Glossário</a></li>
+        <li><a href="suporte.html">Suporte</a></li>
+        <li><a href="admin.html">Gestão do glossário</a></li>
+        <li><a href="entrar.html" id="nav-conta" aria-current="page">Entrar</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="principal" tabindex="-1">
+    <div id="faixa-demo" class="aviso" hidden></div>
+    <div id="carregando" role="status">Carregando seu painel…</div>
+    <div id="sem-acesso" hidden>
+      <h1>Painel</h1>
+      <p>Entre na sua conta para ver o painel.</p>
+      <p><a class="botao" href="entrar.html">Entrar ou criar conta</a></p>
+    </div>
+    <div id="painel" hidden></div>
+  </main>
+
+  <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
+  <script type="module" src="static/js/painel.js?v=0.6.0"></script>
+</body>
+</html>
