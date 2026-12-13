@@ -159,3 +159,66 @@ canvas:active { cursor: grabbing; }
   .sistemas button .tag { display: block; margin-left: 0; }
   canvas { height: 62vh; min-height: 16rem; }
 }
+
+/* ---------- Sprint 2: menu, glossário, formulários e gestão */
+.menu { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem; }
+.menu a { display: inline-block; padding: .6rem .9rem; min-height: 44px; color: #fff; text-decoration: none; border-radius: var(--raio); }
+.menu a:hover { background: #ffffff26; }
+.menu a[aria-current="page"] { background: #fff; color: var(--texto); font-weight: 700; }
+
+.busca { display: grid; gap: .75rem; grid-template-columns: 1fr; margin: 1rem 0 .5rem; }
+@media (min-width: 40rem) { .busca { grid-template-columns: 2fr 1fr; } }
+.campo label { display: block; font-weight: 600; margin-bottom: .25rem; }
+.campo input, .campo select, .campo textarea {
+  width: 100%; min-height: 44px; padding: .5rem .75rem; font: inherit; color: var(--texto);
+  border: 2px solid var(--borda); border-radius: var(--raio); background: #fff;
+}
+.campo textarea { min-height: 7rem; }
+
+.termos { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: .75rem; }
+.termos li { background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio); padding: .75rem 1rem; }
+.termo-nome { font-size: 1.15rem; margin: 0 0 .25rem; }
+.termo-nome a { color: var(--primaria); display: inline-block; min-height: 44px; line-height: 44px; }
+.termos .meta { margin: 0 0 .25rem; color: var(--texto-suave); font-size: .95rem; }
+.termos .previa { margin: 0; color: var(--texto-suave); }
+
+#termo h1 { margin: 0 0 .25rem; }
+#termo .sistema-nome { color: var(--texto-suave); }
+.bloco { background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio); padding: 1rem; margin: 1rem 0; }
+.bloco h2 { font-size: 1.2rem; }
+.regiao { border-top: 1px solid #d3dbe6; padding-top: .75rem; margin-top: .75rem; }
+.regiao h3 { font-size: 1.05rem; margin: 0 0 .5rem; }
+.ilustracao { margin: 1rem 0; }
+.ilustracao img { max-width: 100%; height: auto; border-radius: var(--raio); border: 1px solid var(--borda); }
+.links { margin: 0; padding-left: 1.2rem; }
+.links { list-style: none; padding-left: 0; }
+.links a, .link-glossario { color: var(--primaria); display: inline-block; min-height: 44px; line-height: 44px; }
+.link-glossario { display: inline-block; min-height: 44px; line-height: 44px; }
+#voltar { display: inline-block; min-height: 44px; line-height: 44px; color: var(--primaria); }
+
+.player video { width: 100%; max-height: 24rem; border-radius: 6px; background: #000; }
+.velocidade { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
+.velocidade button {
+  min-width: 44px; min-height: 44px; padding: .3rem .7rem; font: inherit; cursor: pointer;
+  border: 2px solid var(--primaria); border-radius: var(--raio); background: var(--painel); color: var(--primaria);
+}
+.velocidade button[aria-pressed="true"] { background: var(--primaria); color: #fff; }
+.repetir { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; padding: 0 .5rem; }
+.repetir input { width: 1.4rem; height: 1.4rem; }
+.validacao { margin: .5rem 0 0; font-weight: 600; }
+
+.form { display: grid; gap: .75rem; max-width: 40rem; margin: .75rem 0; }
+.botao {
+  min-height: 44px; padding: .5rem 1rem; font: inherit; font-weight: 600; cursor: pointer;
+  border: 2px solid var(--primaria); border-radius: var(--raio); background: var(--primaria); color: #fff; justify-self: start;
+}
+.botao:disabled { opacity: .55; cursor: not-allowed; }
+.botao.perigo { background: #fff; color: #8a1c1c; border-color: #8a1c1c; }
+.ok, .erro { padding: .75rem 1rem; border-radius: var(--raio); border: 2px solid; font-weight: 600; }
+.ok { background: #d9f3e2; border-color: #0b4a22; color: #0b3a1c; }
+.erro { background: #fde4e4; border-color: #8a1c1c; color: #5c0f0f; }
+.lista-gestao { padding-left: 1.2rem; }
+.lista-gestao li { margin-bottom: .75rem; }
+.lista-gestao .acoes { display: inline-flex; flex-wrap: wrap; gap: .5rem; margin-left: .5rem; }
+main section { margin-bottom: 1.25rem; }
+#painel > section, #detalhes > section { background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio); padding: 1rem; }
