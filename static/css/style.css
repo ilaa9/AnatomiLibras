@@ -1,24 +1,34 @@
 :root {
-  --texto: #10243e;
-  --texto-suave: #3b4a5f;
-  --fundo: #f4f7fb;
+  --texto: #1c1740;
+  --texto-suave: #4a4570;
+  --fundo: #f6f3ff;
   --painel: #ffffff;
-  --borda: #66758a;
-  --primaria: #0b4f9c;
+  --borda: #6b6794;
+  --primaria: #5b34d6;
+  --primaria-escura: #4724b8;
   --primaria-texto: #ffffff;
-  --foco: #ffbf47;
-  --aviso-fundo: #fff4d6;
+  --foco: #ffc83d;
+  --aviso-fundo: #fff1c2;
   --aviso-borda: #8a5a00;
-  --raio: 10px;
+  --raio: 16px;
+  /* paleta viva (Sprint 1) */
+  --violeta: #5b34d6; --azul: #0a64d4; --turquesa: #00b3a4; --verde: #2fbf5b;
+  --amarelo: #ffc83d; --laranja: #ff8a3d; --rosa: #ff5c8a; --magenta: #c026d3;
+  --fonte: "Nunito", ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --fonte-titulo: "Fredoka", "Nunito", ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
 }
+
+@font-face { font-family: "Nunito"; src: url("../fonts/nunito-latin.woff") format("woff"); font-weight: 200 1000; font-style: normal; font-display: swap; }
+@font-face { font-family: "Fredoka"; src: url("../fonts/fredoka-latin.woff") format("woff"); font-weight: 300 700; font-style: normal; font-display: swap; }
 
 *, *::before, *::after { box-sizing: border-box; }
 
 html { font-size: 100%; }
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  line-height: 1.55;
+  font-family: var(--fonte);
+  font-size: 1.0625rem;
+  line-height: 1.6;
   color: var(--texto);
   background: var(--fundo);
 }
@@ -286,3 +296,163 @@ a.botao { display: inline-block; text-decoration: none; line-height: 44px; paddi
 .mensagem { border: 1px solid var(--borda); border-radius: var(--raio); padding: .75rem 1rem; background: #fff; }
 .mensagem textarea { width: 100%; min-height: 4rem; font: inherit; }
 #status-acao { margin: .5rem 0; }
+
+
+/* =============================================================================
+   Sprint 1: identidade visual — fontes arredondadas e cores vivas
+   (Nunito e Fredoka, licença OFL; contraste conferido em scripts/auditar_contraste.mjs)
+   ============================================================================= */
+h1, h2, h3, h4, .marca, .rodape-marca, .cartao .num, .botao, .etiqueta { font-family: var(--fonte-titulo); }
+h1 { font-size: clamp(1.8rem, 1.2rem + 2vw, 2.5rem); font-weight: 600; letter-spacing: .005em; }
+h2 { font-size: 1.4rem; font-weight: 600; }
+h3 { font-weight: 600; }
+a { color: var(--primaria); text-underline-offset: .18em; }
+a:hover { color: var(--primaria-escura); }
+.intro { font-size: 1.12rem; }
+
+/* cores por sistema do corpo */
+.sis-esqueletico, .sistemas [data-slug="esqueletico"] { --sc: #ffc83d; --st: #fff3c9; --sd: #a86b00; }
+.sis-muscular, .sistemas [data-slug="muscular"] { --sc: #ff7aa2; --st: #ffe4ec; --sd: #c4204f; }
+.sis-nervoso, .sistemas [data-slug="nervoso"] { --sc: #b79cff; --st: #efe8ff; --sd: #6a3de8; }
+.sis-cardiovascular, .sistemas [data-slug="cardiovascular"] { --sc: #ff6b6b; --st: #ffe3e3; --sd: #d12a2a; }
+.sis-respiratorio, .sistemas [data-slug="respiratorio"] { --sc: #4cc9f0; --st: #dff5fd; --sd: #0a78a8; }
+.sis-digestorio, .sistemas [data-slug="digestorio"] { --sc: #ff9f45; --st: #ffe9d1; --sd: #b85a00; }
+.sis-urinario, .sistemas [data-slug="urinario"] { --sc: #5fd68a; --st: #dcf7e6; --sd: #13803f; }
+.sis-reprodutor, .sistemas [data-slug="reprodutor"] { --sc: #f08cf5; --st: #fbe3fd; --sd: #a21caf; }
+
+/* cabeçalho */
+.topo {
+  align-items: center; gap: .5rem 1rem; padding: .6rem 1rem;
+  background: linear-gradient(100deg, #4724b8 0%, #5b34d6 45%, #0a64d4 100%); color: #fff;
+  border-bottom: 5px solid var(--amarelo);
+}
+.marca { display: inline-flex; align-items: center; gap: .6rem; color: #fff; text-decoration: none; font-size: 1.4rem; font-weight: 600; min-height: 44px; }
+.marca:hover { color: #fff; }
+.marca img { border-radius: 12px; box-shadow: 0 2px 0 #0003; }
+.menu { gap: .35rem; }
+.menu a { border-radius: 999px; padding: .55rem 1.05rem; font-weight: 700; color: #fff; }
+.menu a:hover { background: #ffffff33; color: #fff; }
+.menu a[aria-current="page"] { background: #fff; color: var(--primaria-escura); }
+.menu a.menu-conta { background: var(--amarelo); color: var(--texto); font-weight: 800; }
+.menu a.menu-conta:hover { background: #ffd96b; color: var(--texto); }
+.menu a.menu-conta[aria-current="page"] { background: #fff; color: var(--primaria-escura); }
+
+/* botões em pílula */
+.botao, .mini, .abas button, .controles button, .velocidade button, .sistemas button, .menu a { border-radius: 999px; }
+.botao { font-weight: 600; padding: .6rem 1.5rem; font-size: 1.05rem; text-decoration: none; background: var(--primaria); border-color: var(--primaria); color: #fff; box-shadow: 0 4px 0 var(--primaria-escura); transition: transform .08s; }
+.botao:hover { background: var(--primaria-escura); color: #fff; }
+.botao:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--primaria-escura); }
+.botao.secundario { background: #fff; color: var(--primaria-escura); border-color: var(--primaria); box-shadow: 0 4px 0 #cfc4ff; }
+.botao.secundario:hover { background: #f1ecff; color: var(--primaria-escura); }
+.botao.terciario { background: var(--rosa); border-color: var(--rosa); color: var(--texto); box-shadow: 0 4px 0 #c43a64; }
+.botao.terciario:hover { background: #ff7aa2; color: var(--texto); }
+.botao.perigo { box-shadow: 0 4px 0 #5c0f0f; }
+.mini, .abas button, .controles button, .velocidade button { font-weight: 700; border-width: 2px; }
+.controles button:hover, .mini:hover { background: #ece6ff; }
+.abas button[aria-pressed="true"] { background: var(--primaria); border-color: var(--primaria); }
+
+/* cartões e blocos */
+.bloco, .layout > section, .termos li, .cartao, .mensagem, .privacidade, .recurso, .perfil, .compromisso {
+  border-radius: 22px; border: 2px solid #d6ccff; box-shadow: 0 8px 22px #5b34d61a;
+}
+.sinal { border-radius: 18px; background: #f3efff; border-color: #b9a8ff; }
+.sinal.sem-video { border-style: dashed; }
+.aviso { border-radius: 18px; }
+.ok, .erro { border-radius: 16px; }
+.selo { font-weight: 700; }
+.tabela { border-radius: 12px; overflow: hidden; }
+.tabela thead th { background: #ece6ff; color: var(--texto); }
+
+/* sistemas do atlas: cada um com sua cor */
+.sistemas button {
+  background: var(--st, #fff); border: 3px solid var(--sc, var(--primaria)); color: var(--texto); font-weight: 700;
+}
+.sistemas button:hover { background: var(--sc, #ece6ff); }
+.sistemas button[aria-pressed="true"], .sistemas button[aria-pressed="true"]:hover {
+  background: var(--sc, var(--primaria)); color: var(--texto); font-weight: 800; box-shadow: 0 0 0 3px var(--texto);
+}
+.sistemas button[aria-pressed="true"]::before { content: "✓ " / ""; }
+
+/* glossário: cartão de termo com a cor do sistema */
+.termos li { border-left: 12px solid var(--sc, var(--primaria)); background: linear-gradient(90deg, var(--st, #fff) 0, #fff 14rem); }
+.termo-nome a { color: var(--sd, var(--primaria)); font-family: var(--fonte-titulo); font-weight: 600; font-size: 1.25rem; }
+.chip-sistema { display: inline-block; padding: .05rem .7rem; border-radius: 999px; font-weight: 700; font-size: .9rem; background: var(--sc, #ece6ff); color: var(--texto); }
+#termo.sis-card { border-top: 10px solid var(--sc); border-radius: 22px; padding-top: .75rem; }
+
+/* painéis: números e barras coloridos */
+.cartoes .cartao:nth-child(5n+1) { background: #ece6ff; border-color: #b9a8ff; }
+.cartoes .cartao:nth-child(5n+1) .num { color: #4724b8; }
+.cartoes .cartao:nth-child(5n+2) { background: #e0efff; border-color: #9ac6ff; }
+.cartoes .cartao:nth-child(5n+2) .num { color: #0a55b0; }
+.cartoes .cartao:nth-child(5n+3) { background: #d6f7f3; border-color: #7fded3; }
+.cartoes .cartao:nth-child(5n+3) .num { color: #006b63; }
+.cartoes .cartao:nth-child(5n+4) { background: #fff0bd; border-color: #ffd45e; }
+.cartoes .cartao:nth-child(5n+4) .num { color: #7a4d00; }
+.cartoes .cartao:nth-child(5n+5) { background: #ffe0ea; border-color: #ff9fbc; }
+.cartoes .cartao:nth-child(5n+5) .num { color: #b0124a; }
+.cartao .num { font-weight: 600; }
+.barras progress { accent-color: var(--sd, var(--primaria)); height: 1.2rem; border-radius: 999px; }
+.barras li .barra-texto { font-weight: 700; }
+.grafico { border-radius: 18px; }
+.grafico .barra { fill: var(--azul); }
+.grafico .linha { stroke: var(--primaria); }
+
+/* página inicial */
+.inicio section { margin-bottom: 2rem; }
+.heroi {
+  display: grid; gap: 1.5rem; grid-template-columns: 1fr; align-items: center; padding: 1.5rem; margin-top: .5rem;
+  border-radius: 32px; border: 3px solid #fff; box-shadow: 0 14px 34px #5b34d62b;
+  background: linear-gradient(135deg, #ece6ff 0%, #dff5fd 55%, #fff1c9 100%);
+}
+@media (min-width: 52rem) { .heroi { grid-template-columns: 1.4fr 1fr; padding: 2.5rem; } }
+.etiqueta { display: inline-block; margin: 0 0 .5rem; padding: .15rem .9rem; border-radius: 999px; background: var(--amarelo); color: var(--texto); font-weight: 600; font-size: .95rem; }
+.heroi h1 { margin-bottom: .75rem; }
+.acoes { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.25rem 0 0; }
+.heroi-arte { position: relative; display: grid; place-items: center; min-height: 15rem; }
+.heroi-arte img { width: min(14rem, 60%); height: auto; border-radius: 48px; box-shadow: 0 16px 34px #4724b855; transform: rotate(-6deg); }
+.bola { position: absolute; border-radius: 50%; }
+.bola.b1 { width: 4.5rem; height: 4.5rem; background: var(--rosa); left: 6%; top: 8%; }
+.bola.b2 { width: 3rem; height: 3rem; background: var(--turquesa); right: 10%; top: 4%; }
+.bola.b3 { width: 5rem; height: 5rem; background: var(--amarelo); right: 4%; bottom: 6%; }
+.bola.b4 { width: 2.4rem; height: 2.4rem; background: var(--laranja); left: 12%; bottom: 8%; }
+@media (prefers-reduced-motion: no-preference) {
+  .bola { animation: flutuar 6s ease-in-out infinite; }
+  .bola.b2 { animation-delay: -1.5s; } .bola.b3 { animation-delay: -3s; } .bola.b4 { animation-delay: -4.5s; }
+}
+@keyframes flutuar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+
+.recursos, .perfis { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+.recurso, .perfil { padding: 1.1rem 1.25rem; }
+.recurso h3, .perfil h3 { margin: 0 0 .4rem; font-size: 1.3rem; }
+.recurso h3 a { color: inherit; text-decoration-thickness: 3px; }
+.recurso p, .perfil p { margin: 0; }
+.c-violeta { background: #ece6ff; border-color: #b9a8ff; color: var(--texto); }
+.c-rosa { background: #ffe0ea; border-color: #ff9fbc; }
+.c-turquesa { background: #d6f7f3; border-color: #7fded3; }
+.c-amarelo { background: #fff0bd; border-color: #ffd45e; }
+.c-azul { background: #e0efff; border-color: #9ac6ff; }
+.c-verde { background: #dcf7e6; border-color: #8fe0ac; }
+.c-laranja { background: #ffe9d1; border-color: #ffbd85; }
+.c-pontilhado { background: #fff; border-style: dashed; border-color: var(--borda); box-shadow: none; }
+.compromisso { background: #fff; border-left: 14px solid var(--rosa); padding: 1rem 1.5rem; }
+.compromisso ul { margin: 0; padding-left: 1.1rem; }
+.compromisso li { margin-bottom: .6rem; }
+.texto-longo { max-width: 52rem; }
+
+/* rodapé */
+.rodape { margin-top: 3rem; padding: 1.75rem 1rem; background: #1c1740; color: #f1ecff; border-top: 6px solid var(--rosa); }
+.rodape-grade { max-width: 80rem; margin: 0 auto; display: grid; gap: 1.25rem; grid-template-columns: 1fr; }
+@media (min-width: 52rem) { .rodape-grade { grid-template-columns: 2fr 1fr; } .rodape-creditos { grid-column: 1 / -1; } }
+.rodape p { margin: 0 0 .5rem; }
+.rodape-marca { font-size: 1.3rem; font-weight: 600; color: #fff; }
+.rodape-links { list-style: none; margin: 0; padding: 0; }
+.rodape a { color: #ffe08a; display: inline-block; min-height: 44px; line-height: 44px; }
+.rodape a:hover { color: #fff; }
+.rodape-creditos { font-size: .9rem; color: #d9d0ff; }
+
+.link-botao { background: none; border: 0; padding: 0; min-height: 44px; font: inherit; font-weight: 700; color: var(--primaria); text-decoration: underline; cursor: pointer; }
+.link-botao:hover { color: var(--primaria-escura); }
+
+/* Correções da auditoria de contraste (Sprint 1) */
+.botao.perigo { color: #fff; }
+.termo-nome a { color: #3a1c9a; }

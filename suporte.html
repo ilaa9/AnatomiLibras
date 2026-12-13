@@ -6,24 +6,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Suporte e tutoriais — AnatomiLibras</title>
   <meta name="description" content="Tutoriais, dúvidas, sugestões e avaliação da comunidade surda.">
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="static/css/style.css">
+  <link rel="icon" href="static/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="static/css/style.css?v=0.7.0">
 </head>
 <body>
   <a class="skip" href="#principal">Pular para o conteúdo</a>
 
+  <!-- layout:topo -->
   <header class="topo">
-    <p class="marca">AnatomiLibras</p>
+    <a class="marca" href="index.html"><img src="static/img/logo.svg" alt="" width="40" height="40"><span>AnatomiLibras</span></a>
     <nav aria-label="Principal">
       <ul class="menu">
-        <li><a href="index.html">Atlas 3D</a></li>
+        <li><a href="index.html">Início</a></li>
+        <li><a href="atlas.html">Atlas 3D</a></li>
         <li><a href="glossario.html">Glossário</a></li>
         <li><a href="suporte.html" aria-current="page">Suporte</a></li>
-        <li><a href="admin.html">Gestão do glossário</a></li>
-        <li><a href="entrar.html" id="nav-conta">Entrar</a></li>
+        <li><a href="entrar.html" id="nav-conta" class="menu-conta">Entrar</a></li>
       </ul>
     </nav>
   </header>
+  <!-- /layout:topo -->
 
   <main id="principal" tabindex="-1">
     <h1>Suporte e tutoriais</h1>
@@ -32,7 +34,7 @@
     <section aria-labelledby="h-tut" class="bloco">
       <h2 id="h-tut">Tutoriais</h2>
       <details><summary>Como usar o atlas 3D</summary>
-        <ol><li>Em <a href="index.html">Atlas 3D</a>, escolha um sistema do corpo.</li>
+        <ol><li>Em <a href="atlas.html">Atlas 3D</a>, escolha um sistema do corpo.</li>
         <li>Gire o modelo arrastando com o mouse ou o dedo; use a roda do mouse ou o gesto de pinça para aproximar. Com o teclado, foque o modelo e use as setas, + e −.</li>
         <li>Toque em uma estrutura, ou escolha na lista ao lado, para ver nome, descrição e sinal.</li></ol></details>
       <details><summary>Como usar o glossário em LIBRAS</summary>
@@ -75,7 +77,27 @@
     </section>
   </main>
 
+  <!-- layout:rodape -->
+  <footer class="rodape">
+    <div class="rodape-grade">
+      <div>
+        <p class="rodape-marca">AnatomiLibras</p>
+        <p>Anatomia Humana e LIBRAS, com acessibilidade desde o início. Projeto em desenvolvimento: os sinais só aparecem depois de validados por pessoas surdas e especialistas.</p>
+      </div>
+      <nav aria-label="Rodapé">
+        <ul class="rodape-links">
+          <li><a href="privacidade.html">Privacidade (LGPD)</a></li>
+          <li><a href="suporte.html">Suporte e tutoriais</a></li>
+          <li><a href="admin.html">Gestão do glossário (equipe)</a></li>
+          <li><a href="https://github.com/ilaa9/AnatomiLibras" rel="noopener">Código no GitHub</a></li>
+        </ul>
+      </nav>
+      <p class="rodape-creditos">Modelos 3D esquemáticos próprios (CC0-1.0). Fontes Nunito e Fredoka, licença SIL OFL 1.1.</p>
+    </div>
+  </footer>
+  <!-- /layout:rodape -->
+
   <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
-  <script type="module" src="static/js/suporte.js?v=0.6.0"></script>
+  <script type="module" src="static/js/suporte.js?v=0.7.0"></script>
 </body>
 </html>

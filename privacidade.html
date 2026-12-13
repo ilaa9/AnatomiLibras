@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="anatomilibras-modo" content="estatico">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aviso de privacidade — AnatomiLibras</title>
+  <meta name="description" content="Como o AnatomiLibras trata dados pessoais, conforme a LGPD.">
+  <link rel="icon" href="static/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="static/css/style.css?v=0.7.0">
+</head>
+<body>
+  <a class="skip" href="#principal">Pular para o conteúdo</a>
+  <!-- layout:topo -->
+  <header class="topo">
+    <a class="marca" href="index.html"><img src="static/img/logo.svg" alt="" width="40" height="40"><span>AnatomiLibras</span></a>
+    <nav aria-label="Principal">
+      <ul class="menu">
+        <li><a href="index.html">Início</a></li>
+        <li><a href="atlas.html">Atlas 3D</a></li>
+        <li><a href="glossario.html">Glossário</a></li>
+        <li><a href="suporte.html">Suporte</a></li>
+        <li><a href="entrar.html" id="nav-conta" class="menu-conta">Entrar</a></li>
+      </ul>
+    </nav>
+  </header>
+  <!-- /layout:topo -->
+  <main id="principal" tabindex="-1" class="texto-longo">
+    <h1>Aviso de privacidade</h1>
+    <p class="intro">Resumo claro de quais dados usamos e por quê, segundo a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018). Este texto é uma versão inicial e deve ser revisado pelo jurídico da instituição contratante antes do uso em produção.</p>
+
+    <section class="bloco"><h2>Quais dados coletamos</h2>
+      <ul>
+        <li><strong>Conta:</strong> nome, e-mail, perfil (estudante, professor ou administrador), instituição e turma. A senha é guardada de forma irreversível (hash com sal).</li>
+        <li><strong>Uso:</strong> quais termos do glossário e estruturas do atlas você abriu, e quando.</li>
+        <li><strong>Atividades:</strong> pontuação nas atividades (quando houver).</li>
+        <li><strong>Mensagens:</strong> o que você escreve no canal de suporte e, se quiser, um contato para resposta.</li>
+      </ul>
+      <p>Não coletamos documentos, localização, nem usamos rastreadores de publicidade ou análise de terceiros. O único cookie é o de sessão, necessário para manter você conectado.</p></section>
+
+    <section class="bloco"><h2>Para que usamos</h2>
+      <p>Para mostrar o seu painel, permitir que o professor acompanhe a turma e que a instituição veja indicadores de uso, e responder às suas mensagens. Não vendemos dados.</p></section>
+
+    <section class="bloco"><h2>Quem vê seus dados</h2>
+      <ul>
+        <li>Você, no seu painel.</li>
+        <li>O professor da sua turma: seu nome, acessos e resultados nas atividades.</li>
+        <li>Os administradores da sua instituição: dados de conta e indicadores.</li>
+      </ul></section>
+
+    <section class="bloco"><h2>Seus direitos</h2>
+      <ul>
+        <li><strong>Acesso e portabilidade:</strong> em “Minha conta” você baixa seus dados em um arquivo.</li>
+        <li><strong>Correção:</strong> você altera seu nome e sua senha em “Minha conta”; o administrador corrige o restante.</li>
+        <li><strong>Exclusão:</strong> em “Minha conta” você exclui a conta e todo o histórico de acessos e resultados.</li>
+        <li><strong>Dúvidas e reclamações:</strong> pelo <a href="suporte.html">canal de suporte</a>.</li>
+      </ul></section>
+
+    <section class="bloco"><h2>Versão de demonstração</h2>
+      <p>O site publicado no GitHub Pages não tem servidor: não há login nem coleta de dados. Os painéis de exemplo usam dados fictícios.</p></section>
+
+    <section class="bloco aviso"><h2>Pendências antes do uso institucional</h2>
+      <p>Definir com cada instituição o <strong>controlador</strong> dos dados, o <strong>encarregado (DPO)</strong> e o prazo de retenção. Esses dados ainda não existem e não foram inventados aqui.</p></section>
+  </main>
+
+  <!-- layout:rodape -->
+  <footer class="rodape">
+    <div class="rodape-grade">
+      <div>
+        <p class="rodape-marca">AnatomiLibras</p>
+        <p>Anatomia Humana e LIBRAS, com acessibilidade desde o início. Projeto em desenvolvimento: os sinais só aparecem depois de validados por pessoas surdas e especialistas.</p>
+      </div>
+      <nav aria-label="Rodapé">
+        <ul class="rodape-links">
+          <li><a href="privacidade.html">Privacidade (LGPD)</a></li>
+          <li><a href="suporte.html">Suporte e tutoriais</a></li>
+          <li><a href="admin.html">Gestão do glossário (equipe)</a></li>
+          <li><a href="https://github.com/ilaa9/AnatomiLibras" rel="noopener">Código no GitHub</a></li>
+        </ul>
+      </nav>
+      <p class="rodape-creditos">Modelos 3D esquemáticos próprios (CC0-1.0). Fontes Nunito e Fredoka, licença SIL OFL 1.1.</p>
+    </div>
+  </footer>
+  <!-- /layout:rodape -->
+  <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
+  <script type="module" src="static/js/inicio.js?v=0.7.0"></script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 // Gráficos simples em SVG, sempre acompanhados de uma tabela com os mesmos dados (acessibilidade).
-import { el } from "./common.js?v=0.6.0";
+import { el } from "./common.js?v=0.7.0";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...kids) => {
@@ -46,7 +46,7 @@ export function barras(itens) {
   for (const it of itens) {
     const id = `b-${Math.random().toString(36).slice(2, 8)}`;
     const pr = el("progress", { id, max: String(it.max), value: String(it.valor), "aria-label": `${it.nome}: ${it.texto}` });
-    ul.append(el("li", {}, el("label", { for: id, text: it.nome }), pr, el("span", { class: "barra-texto", text: it.texto })));
+    ul.append(el("li", { class: it.classe || "" }, el("label", { for: id, text: it.nome }), pr, el("span", { class: "barra-texto", text: it.texto })));
   }
   return ul;
 }

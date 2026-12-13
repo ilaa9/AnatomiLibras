@@ -1,7 +1,7 @@
 // Player de avatar 3D em Canvas 2D (sem WebGL e sem dependências).
 // Toca animações por quadros-chave (JSON). A animação incluída é só uma DEMONSTRAÇÃO: não é um sinal em LIBRAS.
 // Sinais reais entrarão neste mesmo formato depois de capturados e validados por pessoas surdas e especialistas.
-import { el, mediaUrl } from "./common.js?v=0.6.0";
+import { el, mediaUrl } from "./common.js?v=0.7.0";
 
 const BG = "#16202c";
 const rad = (d) => (d * Math.PI) / 180;
