@@ -1,4 +1,4 @@
-"""API e servidor do AnatomiLibras (Sprint 3: Atlas anatômico 3D).
+"""API e servidor do AnatomiLibras (Sprint 3: atlas 3D · Sprint 2: glossário em LIBRAS).
 
 Execução local:  python -m backend.app
 """
@@ -9,12 +9,7 @@ import unicodedata
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 
 from . import db as dbm
-
-SIGN_LABELS = {
-    "sem_video": "Sinal em LIBRAS ainda não disponível",
-    "provisorio": "Sinal provisório, aguardando validação",
-    "validado": "Sinal validado por pessoas surdas e especialistas",
-}
+from . import glossary
 
 CSP = (
     "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; "
@@ -33,11 +28,7 @@ def _term_payload(row):
         "slug": row["term_slug"],
         "name": row["term_name"],
         "definition": row["term_definition"],
-        "sign": {
-            "status": row["sign_status"],
-            "label": SIGN_LABELS[row["sign_status"]],
-            "video_url": row["video_url"],
-        },
+        "sign": glossary.sign_payload(row),
     }
 
 
@@ -45,6 +36,11 @@ def create_app(db_path=None):
     app = Flask(__name__, static_folder="static", static_url_path="/static")
     app.json.ensure_ascii = False
     app.config["DB_PATH"] = db_path or os.environ.get("ANATOMILIBRAS_DB", "anatomilibras.db")
+    app.config["UPLOAD_DIR"] = os.path.abspath(os.environ.get("ANATOMILIBRAS_UPLOADS", "uploads"))
+    app.config["ADMIN_TOKEN"] = os.environ.get("ANATOMILIBRAS_ADMIN_TOKEN") or None
+    app.config["MAX_CONTENT_LENGTH"] = 101 * 1024 * 1024  # vídeos de até 100 MB + campos do formulário
+    os.makedirs(app.config["UPLOAD_DIR"], exist_ok=True)
+    app.register_blueprint(glossary.bp)
 
     with dbm.connect(app.config["DB_PATH"]) as conn:
         dbm.init_db(conn)
@@ -69,8 +65,17 @@ def create_app(db_path=None):
         return resp
 
     @app.get("/")
+    @app.get("/index.html")
     def index():
         return send_from_directory(app.static_folder, "index.html")
+
+    @app.get("/glossario.html")
+    def glossario_page():
+        return send_from_directory(app.static_folder, "glossario.html")
+
+    @app.get("/admin.html")
+    def admin_page():
+        return send_from_directory(app.static_folder, "admin.html")
 
     @app.get("/api/health")
     def health():
@@ -144,7 +149,7 @@ def create_app(db_path=None):
             """SELECT st.slug, st.name_pt AS name, st.description,
                       s.slug AS system_slug, s.name_pt AS system_name,
                       t.slug AS term_slug, t.name_pt AS term_name, t.definition AS term_definition,
-                      t.sign_status, t.video_url
+                      t.sign_status, t.video_url, t.validated_by, t.validator_profile, t.validated_at
                FROM structures st
                JOIN systems s ON s.id = st.system_id
                LEFT JOIN terms t ON t.id = st.term_id
@@ -158,20 +163,6 @@ def create_app(db_path=None):
             system={"slug": row["system_slug"], "name": row["system_name"]},
             term=_term_payload(row),
         )
-
-    @app.get("/api/terms/<slug>")
-    def term(slug):
-        row = get_db().execute(
-            """SELECT t.slug AS term_slug, t.name_pt AS term_name, t.definition AS term_definition,
-                      t.sign_status, t.video_url, s.slug AS system_slug, s.name_pt AS system_name
-               FROM terms t JOIN systems s ON s.id = t.system_id WHERE t.slug = ?""",
-            (slug,),
-        ).fetchone()
-        if row is None:
-            abort(404, description="Termo não encontrado.")
-        payload = _term_payload(row)
-        payload["system"] = {"slug": row["system_slug"], "name": row["system_name"]}
-        return jsonify(payload)
 
     @app.get("/api/credits")
     def credits():
@@ -187,6 +178,10 @@ def create_app(db_path=None):
              "system": {"slug": r["system_slug"], "name": r["system_name"]}}
             for r in rows
         ])
+
+    @app.errorhandler(413)
+    def too_large(_err):
+        return jsonify(error="O envio é maior que o limite permitido (vídeos: 100 MB; imagens: 5 MB)."), 413
 
     @app.errorhandler(404)
     def not_found(err):

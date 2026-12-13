@@ -24,19 +24,56 @@ CREATE TABLE IF NOT EXISTS models (
     created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Termos do glossário. O sinal em LIBRAS só aparece com vídeo cadastrado;
--- nenhum sinal é gerado automaticamente.
+-- Termos do glossário. O sinal em LIBRAS só aparece com vídeo cadastrado e nunca é
+-- gerado automaticamente. "validado" exige quem validou e o perfil do validador.
 CREATE TABLE IF NOT EXISTS terms (
-    id          INTEGER PRIMARY KEY,
-    slug        TEXT NOT NULL UNIQUE,
-    name_pt     TEXT NOT NULL,
-    definition  TEXT NOT NULL,
-    system_id   INTEGER NOT NULL REFERENCES systems(id),
-    sign_status TEXT NOT NULL DEFAULT 'sem_video'
-                CHECK (sign_status IN ('sem_video', 'provisorio', 'validado')),
-    video_url   TEXT,
-    CHECK (sign_status = 'sem_video' OR video_url IS NOT NULL)
+    id               INTEGER PRIMARY KEY,
+    slug             TEXT NOT NULL UNIQUE,
+    name_pt          TEXT NOT NULL,
+    definition       TEXT NOT NULL,
+    system_id        INTEGER NOT NULL REFERENCES systems(id),
+    sign_status      TEXT NOT NULL DEFAULT 'sem_video'
+                     CHECK (sign_status IN ('sem_video', 'provisorio', 'validado')),
+    video_url        TEXT,
+    image_url        TEXT,
+    image_alt        TEXT,
+    validated_by     TEXT,
+    validator_profile TEXT CHECK (validator_profile IS NULL OR validator_profile IN ('pessoa_surda', 'especialista_libras', 'ambos')),
+    validated_at     TEXT,
+    updated_at       TEXT,
+    CHECK (sign_status = 'sem_video' OR video_url IS NOT NULL),
+    CHECK (image_url IS NULL OR (image_alt IS NOT NULL AND length(trim(image_alt)) > 0)),
+    CHECK (sign_status <> 'validado' OR (validated_by IS NOT NULL AND length(trim(validated_by)) > 0
+                                          AND validator_profile IS NOT NULL))
 );
+
+-- Variações regionais do sinal (história 2.5): cada variante tem seu vídeo, região e validação.
+CREATE TABLE IF NOT EXISTS sign_variants (
+    id               INTEGER PRIMARY KEY,
+    term_id          INTEGER NOT NULL REFERENCES terms(id) ON DELETE CASCADE,
+    region           TEXT NOT NULL CHECK (length(trim(region)) > 0),
+    video_url        TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'provisorio' CHECK (status IN ('provisorio', 'validado')),
+    validated_by     TEXT,
+    validator_profile TEXT CHECK (validator_profile IS NULL OR validator_profile IN ('pessoa_surda', 'especialista_libras', 'ambos')),
+    validated_at     TEXT,
+    notes            TEXT,
+    created_at       TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (term_id, region),
+    CHECK (status <> 'validado' OR (validated_by IS NOT NULL AND length(trim(validated_by)) > 0
+                                     AND validator_profile IS NOT NULL))
+);
+
+-- Histórico de alterações dos termos (história 2.3).
+CREATE TABLE IF NOT EXISTS term_history (
+    id       INTEGER PRIMARY KEY,
+    term_id  INTEGER NOT NULL REFERENCES terms(id) ON DELETE CASCADE,
+    at       TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actor    TEXT NOT NULL,
+    action   TEXT NOT NULL,
+    summary  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_history_term ON term_history(term_id, id);
 
 CREATE TABLE IF NOT EXISTS structures (
     id          INTEGER PRIMARY KEY,
@@ -61,9 +98,28 @@ def connect(path):
     return conn
 
 
+_TERM_COLUMNS = {
+    "image_url": "TEXT", "image_alt": "TEXT", "validated_by": "TEXT",
+    "validator_profile": "TEXT", "validated_at": "TEXT", "updated_at": "TEXT",
+}
+
+
 def init_db(conn):
     conn.executescript(SCHEMA)
+    # migração de bancos criados na Sprint 3 (a tabela terms ganhou colunas)
+    existing = {r["name"] for r in conn.execute("PRAGMA table_info(terms)")}
+    for col, typ in _TERM_COLUMNS.items():
+        if col not in existing:
+            conn.execute(f"ALTER TABLE terms ADD COLUMN {col} {typ}")
     conn.commit()
+
+
+def get_db():
+    """Conexão por requisição (Flask)."""
+    from flask import current_app, g
+    if "db" not in g:
+        g.db = connect(current_app.config["DB_PATH"])
+    return g.db
 
 
 def register_model(conn, *, system_slug, title, author, source, license, license_url=None):

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gestão do glossário — AnatomiLibras</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#principal">Pular para o conteúdo</a>
+
+  <header class="topo">
+    <p class="marca">AnatomiLibras</p>
+    <nav aria-label="Principal">
+      <ul class="menu">
+        <li><a href="index.html">Atlas 3D</a></li>
+        <li><a href="glossario.html">Glossário</a></li>
+        <li><a href="admin.html" aria-current="page">Gestão</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="principal" tabindex="-1">
+    <h1>Gestão do glossário</h1>
+    <p class="intro">
+      Cadastre termos, envie vídeos de sinais e registre quem validou cada sinal. Todo vídeo enviado entra como
+      <strong>provisório</strong> e só vira <strong>validado</strong> com o nome e o perfil de quem validou.
+    </p>
+
+    <p id="aviso-estatico" class="aviso" hidden>
+      Esta é a demonstração estática (somente leitura): a gestão precisa do servidor do AnatomiLibras.
+      Veja o README para executar o servidor localmente.
+    </p>
+
+    <p id="msg" class="ok" role="status" hidden></p>
+    <p id="erro" class="erro" role="alert" hidden></p>
+
+    <section id="acesso" aria-labelledby="h-acesso">
+      <h2 id="h-acesso">Acesso</h2>
+      <p class="ajuda">Informe o token de gestão definido no servidor. Os perfis de usuário (login) chegam com a Sprint 1.</p>
+      <form id="form-acesso" class="form" autocomplete="off">
+        <div class="campo">
+          <label for="token">Token de gestão</label>
+          <input id="token" type="password" autocomplete="off" required>
+        </div>
+        <button type="submit" class="botao">Entrar</button>
+      </form>
+    </section>
+
+    <div id="painel" hidden>
+      <section aria-labelledby="h-termo">
+        <h2 id="h-termo">Termo</h2>
+        <div class="campo">
+          <label for="sel-termo">Termo a editar</label>
+          <select id="sel-termo"></select>
+        </div>
+        <form id="form-termo" class="form">
+          <div class="campo">
+            <label for="nome">Nome em português</label>
+            <input id="nome" required minlength="2" maxlength="120">
+          </div>
+          <div class="campo">
+            <label for="definicao">Definição didática</label>
+            <textarea id="definicao" rows="4" required minlength="10" maxlength="1000"></textarea>
+          </div>
+          <div class="campo">
+            <label for="sistema">Sistema do corpo</label>
+            <select id="sistema" required></select>
+          </div>
+          <button type="submit" id="salvar" class="botao">Criar termo</button>
+        </form>
+      </section>
+
+      <div id="detalhes" hidden>
+        <section aria-labelledby="h-sinal">
+          <h2 id="h-sinal">Sinal em LIBRAS</h2>
+          <p id="situacao" class="ajuda"></p>
+          <form id="form-video" class="form">
+            <div class="campo">
+              <label for="arq-video">Vídeo do sinal (MP4, até 100 MB)</label>
+              <input id="arq-video" type="file" accept="video/mp4" required>
+            </div>
+            <button type="submit" class="botao">Enviar vídeo</button>
+            <button type="button" id="rm-video" class="botao perigo">Remover vídeo</button>
+          </form>
+
+          <h3>Validação</h3>
+          <p class="ajuda">Preencha quem validou o sinal. Esses dados são exibidos no glossário e valem para o termo e para as variantes.</p>
+          <div class="form">
+            <div class="campo">
+              <label for="validador">Nome de quem validou</label>
+              <input id="validador" maxlength="120">
+            </div>
+            <div class="campo">
+              <label for="perfil">Perfil do validador</label>
+              <select id="perfil">
+                <option value="">Escolha…</option>
+                <option value="pessoa_surda">Pessoa surda</option>
+                <option value="especialista_libras">Especialista em LIBRAS</option>
+                <option value="ambos">Pessoa surda e especialista em LIBRAS</option>
+              </select>
+            </div>
+            <button type="button" id="validar" class="botao">Marcar sinal como validado</button>
+            <button type="button" id="provisorio" class="botao">Voltar para provisório</button>
+          </div>
+        </section>
+
+        <section aria-labelledby="h-imagem">
+          <h2 id="h-imagem">Imagem ilustrativa</h2>
+          <form id="form-imagem" class="form">
+            <div class="campo">
+              <label for="arq-imagem">Imagem (PNG, JPEG ou WebP, até 5 MB)</label>
+              <input id="arq-imagem" type="file" accept="image/png,image/jpeg,image/webp" required>
+            </div>
+            <div class="campo">
+              <label for="alt">Texto alternativo (descreva a imagem)</label>
+              <input id="alt" required minlength="5" maxlength="300">
+            </div>
+            <button type="submit" class="botao">Enviar imagem</button>
+          </form>
+        </section>
+
+        <section aria-labelledby="h-var">
+          <h2 id="h-var">Variações regionais</h2>
+          <ul id="variantes" class="lista-gestao"></ul>
+          <form id="form-variante" class="form">
+            <div class="campo">
+              <label for="regiao">Região (ex.: Nordeste, Amazonas)</label>
+              <input id="regiao" required minlength="2" maxlength="60">
+            </div>
+            <div class="campo">
+              <label for="obs">Observações (opcional)</label>
+              <input id="obs" maxlength="500">
+            </div>
+            <div class="campo">
+              <label for="arq-variante">Vídeo da variante (MP4, até 100 MB)</label>
+              <input id="arq-variante" type="file" accept="video/mp4" required>
+            </div>
+            <button type="submit" class="botao">Adicionar variação</button>
+          </form>
+        </section>
+
+        <section aria-labelledby="h-hist">
+          <h2 id="h-hist">Histórico de alterações</h2>
+          <ol id="historico" class="lista-gestao"></ol>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
+  <script type="module" src="static/js/admin.js"></script>
+</body>
+</html>

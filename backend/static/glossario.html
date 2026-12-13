@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glossário anatômico em LIBRAS — AnatomiLibras</title>
+  <meta name="description" content="Termos de Anatomia Humana com definição e vídeo do sinal em LIBRAS.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#principal">Pular para o conteúdo</a>
+
+  <header class="topo">
+    <p class="marca">AnatomiLibras</p>
+    <nav aria-label="Principal">
+      <ul class="menu">
+        <li><a href="index.html">Atlas 3D</a></li>
+        <li><a href="glossario.html" aria-current="page">Glossário</a></li>
+        <li><a href="admin.html">Gestão</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="principal" tabindex="-1">
+    <div id="vista-lista">
+      <h1>Glossário anatômico em LIBRAS</h1>
+      <p class="intro">
+        Busque um termo de Anatomia Humana para ver a definição e o sinal em LIBRAS.
+        Cada sinal mostra se foi validado por pessoas surdas e especialistas ou se ainda é provisório.
+      </p>
+
+      <form id="form-busca" role="search" class="busca" autocomplete="off">
+        <div class="campo">
+          <label for="busca">Buscar termo</label>
+          <input id="busca" type="search" placeholder="Ex.: fêmur">
+        </div>
+        <div class="campo">
+          <label for="filtro-sistema">Sistema do corpo</label>
+          <select id="filtro-sistema"><option value="">Todos os sistemas</option></select>
+        </div>
+      </form>
+      <p id="contagem" class="ajuda" role="status"></p>
+      <ul id="termos" class="termos"></ul>
+    </div>
+
+    <div id="vista-termo" hidden>
+      <p><a id="voltar" href="#/">← Voltar ao glossário</a></p>
+      <article id="termo"></article>
+    </div>
+  </main>
+
+  <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
+  <script type="module" src="static/js/glossario.js"></script>
+</body>
+</html>

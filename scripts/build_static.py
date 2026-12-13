@@ -31,10 +31,11 @@ def main():
     for sub in ("css", "js"):
         shutil.copytree(ROOT / "backend" / "static" / sub, out / "static" / sub)
 
-    html = (ROOT / "backend" / "static" / "index.html").read_text(encoding="utf-8")
-    html = html.replace('<meta charset="utf-8">',
-                        '<meta charset="utf-8">\n  <meta name="anatomilibras-modo" content="estatico">', 1)
-    (out / "index.html").write_text(html, encoding="utf-8")
+    for page in ("index.html", "glossario.html", "admin.html"):
+        html = (ROOT / "backend" / "static" / page).read_text(encoding="utf-8")
+        html = html.replace('<meta charset="utf-8">',
+                            '<meta charset="utf-8">\n  <meta name="anatomilibras-modo" content="estatico">', 1)
+        (out / page).write_text(html, encoding="utf-8")
     (out / ".nojekyll").write_text("")
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -43,15 +44,15 @@ def main():
         systems = get("/api/systems")
         write_json(out, "api/systems", systems)
         write_json(out, "api/credits", get("/api/credits"))
-        terms = set()
+        term_list = get("/api/terms")
+        write_json(out, "api/terms", term_list)
+        terms = {t["slug"] for t in term_list}
         for s in systems:
             atlas = get(f"/api/systems/{s['slug']}/atlas")
             write_json(out, f"api/systems/{s['slug']}/atlas", atlas)
             for st in atlas["structures"]:
                 detail = get(f"/api/structures/{st['slug']}")
                 write_json(out, f"api/structures/{st['slug']}", detail)
-                if detail["term"]:
-                    terms.add(detail["term"]["slug"])
         for t in terms:
             write_json(out, f"api/terms/{t}", get(f"/api/terms/{t}"))
     print(f"Site estático gerado em {out}")

@@ -2,6 +2,17 @@
 
 Cada sprint tem release notes completas em `docs/release-notes/`.
 
+## v0.4.0-sprint2 — 2026-12-13
+
+Glossário anatômico em LIBRAS. Detalhes em [docs/release-notes/sprint-2.md](docs/release-notes/sprint-2.md).
+
+- Glossário com busca (sem acento, por prefixo) e filtro por sistema; página do termo com o sinal em destaque.
+- Selos de situação do sinal (sem vídeo, provisório, validado) com quem validou e o perfil do validador.
+- Variações regionais do sinal, cada uma com vídeo e validação próprios.
+- Gestão: criar e editar termos, enviar vídeos MP4 e imagens com texto alternativo, histórico de alterações (protegida por token).
+- Player com velocidade (0,5×, 0,75×, 1×) e repetição; ligação entre atlas 3D e glossário nos dois sentidos.
+- 23 novos testes de API e 45 verificações no navegador; demonstração estática atualizada.
+
 ## v0.3.0-sprint3 — 2026-12-01
 
 Atlas anatômico 3D interativo. Detalhes em [docs/release-notes/sprint-3.md](docs/release-notes/sprint-3.md).

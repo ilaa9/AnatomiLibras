@@ -1,28 +1,6 @@
 import { AtlasViewer } from "./viewer.js";
 
-const $ = (id) => document.getElementById(id);
-
-function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === false || v == null) continue;
-    if (k === "text") node.textContent = v;
-    else node.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of children) node.append(c);
-  return node;
-}
-
-// Modo estático (GitHub Pages): os dados vêm de arquivos JSON gerados por scripts/build_static.py.
-const ESTATICO = document.querySelector('meta[name="anatomilibras-modo"]')?.content === "estatico";
-
-async function api(path) {
-  // caminhos relativos funcionam na raiz do servidor e em subcaminhos como /AnatomiLibras/
-  const rel = path.replace(/^\//, "");
-  const r = await fetch(ESTATICO ? `${rel}.json` : rel);
-  if (!r.ok) throw new Error(`Falha ao carregar ${path} (${r.status})`);
-  return r.json();
-}
+import { $, el, api, announce, norm, renderSignBox } from "./common.js";
 
 const state = { systems: [], system: null, atlas: null, selected: null, filter: "" };
 const viewer = new AtlasViewer($("canvas"), {
@@ -35,8 +13,6 @@ const viewer = new AtlasViewer($("canvas"), {
     dica.style.transform = `translate(${Math.round(x + 14)}px, ${Math.round(y + 14)}px)`;
   },
 });
-
-function announce(msg) { $("anuncio").textContent = msg; }
 
 // ------------------------------------------------------------------ rotas
 function parseHash() {
@@ -102,7 +78,6 @@ async function loadSystem(slug, { keepStructure = null } = {}) {
 }
 
 // ----------------------------------------------------------------- lista
-function norm(t) { return t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
 
 function renderList() {
   const ul = $("estruturas");
@@ -151,22 +126,10 @@ function renderDetail(data) {
     el("p", {}, el("strong", { text: term.name }), document.createTextNode(`: ${term.definition}`)),
     el("h4", { text: "Sinal em LIBRAS" }),
   );
-  const sign = el("div", { class: `sinal ${term.sign.status === "sem_video" ? "sem-video" : ""}` });
-  sign.append(el("span", { class: `selo ${term.sign.status}`, text: term.sign.label }));
-  if (term.sign.video_url) {
-    const video = el("video", { controls: true, preload: "metadata", "aria-label": `Sinal em LIBRAS: ${term.name}` });
-    video.src = term.sign.video_url;
-    sign.append(video);
-    if (term.sign.status === "provisorio") {
-      sign.append(el("p", { text: "Conteúdo provisório: ainda não foi validado por pessoas surdas e especialistas em LIBRAS." }));
-    }
-  } else {
-    sign.append(el("p", {
-      text: "Este sinal ainda não foi cadastrado. O AnatomiLibras não gera sinais automaticamente: " +
-        "o vídeo só aparece depois do cadastro e da validação por pessoas surdas e especialistas.",
-    }));
-  }
+  const sign = renderSignBox(term.sign, term.name);
   box.append(sign);
+  box.append(el("p", {}, el("a", { class: "link-glossario", href: `glossario.html#/termo/${encodeURIComponent(term.slug)}`,
+    text: "Abrir a página do termo no glossário" })));
 }
 
 async function selectStructure(slug, { fromViewer = false } = {}) {
