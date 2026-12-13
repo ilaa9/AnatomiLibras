@@ -222,3 +222,6 @@ canvas:active { cursor: grabbing; }
 .lista-gestao .acoes { display: inline-flex; flex-wrap: wrap; gap: .5rem; margin-left: .5rem; }
 main section { margin-bottom: 1.25rem; }
 #painel > section, #detalhes > section { background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio); padding: 1rem; }
+
+.selo.demonstracao { color: #3b0a52; background: #f0e1fa; }
+.sinal.demo { border-color: #3b0a52; }
