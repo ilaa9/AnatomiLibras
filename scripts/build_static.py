@@ -28,7 +28,7 @@ def main():
     if out.exists():
         shutil.rmtree(out)
     (out / "static").mkdir(parents=True)
-    for sub in ("css", "js"):
+    for sub in ("css", "js", "demo"):
         shutil.copytree(ROOT / "backend" / "static" / sub, out / "static" / sub)
 
     for page in ("index.html", "glossario.html", "admin.html"):

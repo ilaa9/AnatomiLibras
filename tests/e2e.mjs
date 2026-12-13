@@ -37,7 +37,7 @@ await page.getByRole("button", { name: "Fêmur direito", exact: true }).click();
 await page.waitForSelector("#detalhe h3");
 check("lista seleciona e mostra nome", (await page.locator("#detalhe h3").innerText()) === "Fêmur direito");
 check("mostra descrição e termo do glossário", (await page.locator("#detalhe").innerText()).includes("Termo no glossário"));
-check("sinal ausente é explicado, sem vídeo", (await page.locator("#detalhe .sem-video").count()) === 1 && (await page.locator("#detalhe video").count()) === 0);
+check("vídeo é demonstração e avisa que não é sinal", (await page.locator("#detalhe .sinal.demo").count()) === 1 && (await page.locator("#detalhe").innerText()).includes("não é um sinal em LIBRAS"));
 check("hash reflete a seleção", page.url().endsWith("#/atlas/esqueletico/femur-direito"));
 check("aria-live anuncia seleção", (await page.locator("#anuncio").innerText()).includes("Selecionado: Fêmur direito"));
 await page.screenshot({ path: `${OUT}/02-selecionado.png` });

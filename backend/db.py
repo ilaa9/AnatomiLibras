@@ -1,6 +1,7 @@
 """Banco de dados SQLite do AnatomiLibras (Sprint 3: sistemas, modelos, estruturas e termos)."""
 import json
 import sqlite3
+from pathlib import Path
 
 from . import atlas_data
 
@@ -25,7 +26,8 @@ CREATE TABLE IF NOT EXISTS models (
 );
 
 -- Termos do glossário. O sinal em LIBRAS só aparece com vídeo cadastrado e nunca é
--- gerado automaticamente. "validado" exige quem validou e o perfil do validador.
+-- gerado automaticamente. "demonstracao" = cartão de demonstração, que NÃO é um sinal.
+-- "validado" exige quem validou e o perfil do validador.
 CREATE TABLE IF NOT EXISTS terms (
     id               INTEGER PRIMARY KEY,
     slug             TEXT NOT NULL UNIQUE,
@@ -33,7 +35,7 @@ CREATE TABLE IF NOT EXISTS terms (
     definition       TEXT NOT NULL,
     system_id        INTEGER NOT NULL REFERENCES systems(id),
     sign_status      TEXT NOT NULL DEFAULT 'sem_video'
-                     CHECK (sign_status IN ('sem_video', 'provisorio', 'validado')),
+                     CHECK (sign_status IN ('sem_video', 'demonstracao', 'provisorio', 'validado')),
     video_url        TEXT,
     image_url        TEXT,
     image_alt        TEXT,
@@ -149,11 +151,22 @@ def seed(conn):
     for slug, meta in atlas_data.MODELS.items():
         model_id[slug] = register_model(conn, system_slug=slug, **meta)
 
+    # Mídia de demonstração (backend/static/demo): cartões que NÃO são sinais de LIBRAS e imagens do modelo 3D.
+    demo = Path(__file__).parent / "static" / "demo"
+    first_structure = {}
+    for st in atlas_data.STRUCTURES:
+        first_structure.setdefault(st["term"], st["name"])
+
     term_id = {}
     for t in atlas_data.TERMS.values():
+        video = f"/static/demo/{t['slug']}.mp4" if (demo / f"{t['slug']}.mp4").exists() else None
+        image = f"/static/demo/{t['slug']}.jpg" if (demo / f"{t['slug']}.jpg").exists() else None
+        alt = f"Modelo 3D esquemático com {first_structure[t['slug']].lower()} em destaque na cor amarela." if image else None
         cur = conn.execute(
-            "INSERT INTO terms (slug, name_pt, definition, system_id) VALUES (?,?,?,?)",
-            (t["slug"], t["name"], t["definition"], sys_id[t["system"]]),
+            "INSERT INTO terms (slug, name_pt, definition, system_id, sign_status, video_url, image_url, image_alt)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (t["slug"], t["name"], t["definition"], sys_id[t["system"]],
+             "demonstracao" if video else "sem_video", video, image, alt),
         )
         term_id[t["slug"]] = cur.lastrowid
 

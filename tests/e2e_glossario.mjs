@@ -55,7 +55,8 @@ check("sinal em destaque vem antes da definição", await page.evaluate(() => {
   const h = [...document.querySelectorAll("#termo h2")].map((x) => x.textContent);
   return h[0] === "Sinal em LIBRAS" && h[1] === "Definição";
 }));
-check("sem vídeo: explica que não há sinal e não inventa", (await page.locator("#termo .sem-video").count()) === 1 && (await page.locator("#termo video").count()) === 0);
+check("vídeo de demonstração com aviso explícito de que não é sinal", (await page.locator("#termo .sinal.demo").count()) === 1 && (await page.locator("#termo video").count()) === 1 && (await page.locator("#termo").innerText()).includes("não mostra nenhum sinal em LIBRAS"));
+check("imagem do termo tem texto alternativo", await page.evaluate(() => { const i = document.querySelector("#termo img"); return !!i && i.alt.length > 10 && i.naturalWidth > 0; }));
 check("mostra variações regionais (vazio explicado)", (await page.locator("#termo").innerText()).includes("Nenhuma variação regional"));
 check("links para o atlas 3D", (await page.locator("#termo .links a").count()) === 2);
 await page.screenshot({ path: `${OUT}/11-glossario-termo.png` });

@@ -25,6 +25,9 @@ function setHash(system, structure) {
 }
 
 // --------------------------------------------------------------- sistemas
+// gancho para testes e para a geração das imagens de demonstração
+window.anatomilibras = { get viewer() { return viewer; } };
+
 function renderSystems() {
   const ul = $("sistemas");
   ul.replaceChildren();

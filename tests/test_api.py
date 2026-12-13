@@ -57,10 +57,9 @@ def test_structure_detail_links_term_without_video(client):
     assert data["system"]["slug"] == "esqueletico"
     term = data["term"]
     assert term["slug"] == "femur" and term["definition"]
-    # nenhum sinal é inventado: sem vídeo cadastrado, nada é exibido
-    assert term["sign"]["status"] == "sem_video"
-    assert term["sign"]["video_url"] is None
-    assert "não disponível" in term["sign"]["label"]
+    # nenhum sinal é inventado: o vídeo é só demonstração e o rótulo diz que não é um sinal em LIBRAS
+    assert term["sign"]["status"] == "demonstracao"
+    assert "não é um sinal em LIBRAS" in term["sign"]["label"]
 
 
 def test_left_and_right_share_one_glossary_term(client):

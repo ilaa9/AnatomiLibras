@@ -42,7 +42,8 @@ def files(app):
 def test_list_terms_returns_all_with_sign_labels(client):
     terms = client.get("/api/terms").json
     assert len(terms) == 28
-    assert all(t["sign_status"] == "sem_video" and not t["has_video"] for t in terms)
+    # o glossário traz só vídeos de DEMONSTRAÇÃO: nenhum termo vem com sinal provisório ou validado
+    assert all(t["sign_status"] == "demonstracao" for t in terms)
     assert [t["name"] for t in terms][:2] == ["Aorta", "Artéria femoral"]
 
 
@@ -82,8 +83,10 @@ def test_search_is_fast_with_500_terms(app, client):
 def test_term_detail_has_structures_and_empty_media(client):
     t = client.get("/api/terms/femur").json
     assert t["name"] == "Fêmur" and t["definition"]
-    assert t["sign"]["status"] == "sem_video" and t["sign"]["video_url"] is None
-    assert t["image"] is None and t["variants"] == []
+    assert t["sign"]["status"] == "demonstracao" and "não é um sinal" in t["sign"]["label"]
+    assert t["sign"]["video_url"] == "/static/demo/femur.mp4" and t["sign"]["validated_by"] is None
+    assert t["image"]["url"] == "/static/demo/femur.jpg" and len(t["image"]["alt"]) > 10
+    assert t["variants"] == []
     assert [s["slug"] for s in t["structures"]] == ["femur-direito", "femur-esquerdo"]
     assert client.get("/api/terms/nao-existe").status_code == 404
 
@@ -162,11 +165,18 @@ def test_video_upload_enters_as_provisional_and_validation_needs_validator(app, 
     assert old not in files(app) and len(files(app)) == 1
 
 
-def test_cannot_change_status_without_video(client):
-    r = client.put("/api/admin/terms/femur", json={"sign_status": "provisorio"}, headers=AUTH)
+def test_cannot_change_status_without_real_video(client):
+    # vídeo de demonstração nunca vira "provisório" ou "validado" sem o envio do vídeo real
+    r = client.put("/api/admin/terms/femur", json={"sign_status": "validado", "validated_by": "A", "validator_profile": "ambos"}, headers=AUTH)
     assert r.status_code == 422 and "vídeo" in r.json["error"]
+    r = client.put("/api/admin/terms/femur", json={"sign_status": "provisorio"}, headers=AUTH)
+    assert r.status_code == 422
     r = client.put("/api/admin/terms/femur", json={"sign_status": "sem_video"}, headers=AUTH)
     assert r.status_code == 422
+    # termo novo, sem nenhum vídeo
+    client.post("/api/admin/terms", json={"name": "Termo teste", "definition": "Definição de teste.", "system": "esqueletico"}, headers=AUTH)
+    r = client.put("/api/admin/terms/termo-teste", json={"sign_status": "provisorio"}, headers=AUTH)
+    assert r.status_code == 422 and "vídeo" in r.json["error"]
 
 
 def test_delete_video_returns_to_no_video(app, client):
@@ -174,6 +184,7 @@ def test_delete_video_returns_to_no_video(app, client):
     r = client.delete("/api/admin/terms/femur/video", headers=AUTH)
     assert r.json["sign"]["status"] == "sem_video" and r.json["sign"]["video_url"] is None
     assert files(app) == []
+    assert os.path.exists(os.path.join(os.path.dirname(dbm.__file__), "static", "demo", "femur.mp4"))  # demonstração do repositório é preservada
     assert client.delete("/api/admin/terms/femur/video", headers=AUTH).status_code == 404
 
 
@@ -243,7 +254,7 @@ def test_database_blocks_validated_without_validator(app):
     with pytest.raises(Exception):
         conn.execute("UPDATE terms SET sign_status='validado' WHERE slug='femur'")
     with pytest.raises(Exception):
-        conn.execute("UPDATE terms SET image_url='/media/a.png' WHERE slug='femur'")  # sem texto alternativo
+        conn.execute("UPDATE terms SET image_url='/media/a.png', image_alt=NULL WHERE slug='femur'")  # sem texto alternativo
     conn.close()
 
 

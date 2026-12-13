@@ -2,6 +2,9 @@
 
 Cada sprint tem release notes completas em `docs/release-notes/`.
 
+## v0.4.1 — Sprint 2 (glossário com mídia de demonstração)
+- Vídeo e imagem de demonstração para os 28 termos; nova situação `demonstracao` (não é sinal em LIBRAS). Ver `docs/release-notes/sprint-2-v0.4.1.md`.
+
 ## v0.4.0-sprint2 — 2026-12-13
 
 Glossário anatômico em LIBRAS. Detalhes em [docs/release-notes/sprint-2.md](docs/release-notes/sprint-2.md).

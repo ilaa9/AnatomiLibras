@@ -59,10 +59,16 @@ export function makePlayer(url, label) {
 
 // Caixa do sinal em LIBRAS: vídeo em destaque, selo de situação e aviso quando provisório.
 export function renderSignBox(sign, name) {
-  const box = el("div", { class: `sinal ${sign.status === "sem_video" ? "sem-video" : ""}` });
+  const cls = sign.status === "sem_video" ? "sem-video" : sign.status === "demonstracao" ? "demo" : "";
+  const box = el("div", { class: `sinal ${cls}` });
   box.append(el("span", { class: `selo ${sign.status}`, text: sign.label }));
   if (sign.video_url) {
     box.append(makePlayer(sign.video_url, `Sinal em LIBRAS: ${name}`));
+    if (sign.status === "demonstracao") {
+      box.append(el("p", { class: "validacao",
+        text: "Atenção: este vídeo é só uma demonstração do player. Ele não mostra nenhum sinal em LIBRAS. " +
+          "O sinal real aparecerá aqui depois de gravado e validado por pessoas surdas e especialistas." }));
+    }
     if (sign.status === "validado" && sign.validated_by) {
       box.append(el("p", { class: "validacao",
         text: `Validado por ${sign.validated_by} (${sign.validator_label}).` }));

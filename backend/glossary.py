@@ -22,6 +22,7 @@ bp = Blueprint("glossary", __name__)
 
 SIGN_LABELS = {
     "sem_video": "Sinal em LIBRAS ainda não disponível",
+    "demonstracao": "Vídeo de demonstração (não é um sinal em LIBRAS)",
     "provisorio": "Sinal provisório, aguardando validação",
     "validado": "Sinal validado por pessoas surdas e especialistas",
 }
@@ -299,8 +300,8 @@ def update_term(slug):
     if status is not None:
         if status not in ("provisorio", "validado"):
             fail("sign_status só aceita 'provisorio' ou 'validado'. Para remover o sinal, exclua o vídeo.", 422)
-        if row["video_url"] is None:
-            fail("Não há vídeo cadastrado para este termo: envie o vídeo antes de alterar a situação.", 422)
+        if row["video_url"] is None or row["sign_status"] == "demonstracao":
+            fail("Este termo não tem um vídeo de sinal real: envie o vídeo do sinal antes de alterar a situação.", 422)
         if status == "validado":
             by, profile = _validation_fields(data)
             sets += ["sign_status = ?", "validated_by = ?", "validator_profile = ?", "validated_at = ?"]

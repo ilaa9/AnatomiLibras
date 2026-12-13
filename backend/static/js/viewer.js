@@ -187,6 +187,22 @@ export class AtlasViewer {
   }
 
   // ---- câmera
+  // Enquadra uma estrutura (usado também para gerar as imagens de demonstração do glossário).
+  focus(slug) {
+    const it = this.items[this.indexOf(slug)];
+    if (!it) return;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < it.tris.length; i += 3) {
+      for (let a = 0; a < 3; a++) {
+        lo[a] = Math.min(lo[a], it.tris[i + a]);
+        hi[a] = Math.max(hi[a], it.tris[i + a]);
+      }
+    }
+    const extent = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+    this.view.target = [0, 1, 2].map((a) => (lo[a] + hi[a]) / 2);
+    this.view.dist = Math.max(0.9, Math.min(6, extent * 4));
+    this.dirty = true;
+  }
   resetView() {
     this.view = { ...DEFAULT_VIEW, target: [...DEFAULT_VIEW.target] };
     this.dirty = true;
