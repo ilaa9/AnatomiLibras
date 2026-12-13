@@ -16,3 +16,6 @@ pytest 44/44 · e2e atlas 31/31 · e2e glossário 47/47 (servidor com gestão) e
 
 ## Pendente
 Gravar os sinais reais e validá-los com pessoas surdas e especialistas em LIBRAS (substituem a demonstração pelo painel de gestão).
+
+## Correção v0.4.2
+Toque no termo agora abre a página sem depender do evento `hashchange` (relato: "toco no termo e não acontece nada" no Chrome do Android); script com versão na URL para evitar cache antigo.

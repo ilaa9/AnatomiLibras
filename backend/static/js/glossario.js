@@ -26,6 +26,13 @@ function renderList() {
   ul.replaceChildren();
   for (const t of items) {
     const link = el("a", { href: `#/termo/${encodeURIComponent(t.slug)}`, "data-slug": t.slug, text: t.name });
+    // não depende só do evento hashchange (alguns navegadores embutidos não o disparam ao tocar)
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      location.hash = `#/termo/${encodeURIComponent(t.slug)}`;
+      route();
+      window.scrollTo(0, 0);
+    });
     const meta = el("p", { class: "meta" },
       el("span", { class: `selo ${t.sign_status}`, text: t.sign_label }),
       document.createTextNode(` ${t.system.name}`));
@@ -121,6 +128,7 @@ $("form-busca").addEventListener("submit", (e) => e.preventDefault());
 $("busca").addEventListener("input", (e) => { state.q = e.target.value; renderList(); });
 $("filtro-sistema").addEventListener("change", (e) => { state.system = e.target.value; renderList(); });
 window.addEventListener("hashchange", route);
+window.addEventListener("popstate", route);
 
 (async function init() {
   try {
