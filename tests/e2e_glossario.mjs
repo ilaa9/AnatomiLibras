@@ -53,10 +53,27 @@ check("abre a página do termo com h1", (await page.locator("#termo h1").innerTe
 check("foco vai para o título do termo", await page.evaluate(() => document.activeElement.tagName === "H1"));
 check("sinal em destaque vem antes da definição", await page.evaluate(() => {
   const h = [...document.querySelectorAll("#termo h2")].map((x) => x.textContent);
-  return h[0] === "Sinal em LIBRAS" && h[1] === "Definição";
+  return h[0] === "Sinal em LIBRAS" && h[1] === "Animação 3D (demonstração)" && h[2] === "Definição";
 }));
 check("vídeo de demonstração com aviso explícito de que não é sinal", (await page.locator("#termo .sinal.demo").count()) === 1 && (await page.locator("#termo video").count()) === 1 && (await page.locator("#termo").innerText()).includes("não mostra nenhum sinal em LIBRAS"));
 check("imagem do termo tem texto alternativo", await page.evaluate(() => { const i = document.querySelector("#termo img"); return !!i && i.alt.length > 10 && i.naturalWidth > 0; }));
+// animação 3D de demonstração (avatar)
+check("animação 3D tem aviso de que não é sinal", (await page.locator("#termo").innerText()).includes("NÃO é um sinal em LIBRAS"));
+await page.waitForSelector(".avatar-canvas");
+const px = () => page.locator(".avatar-canvas").evaluate((c) => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] > 150 && d[i + 2] < 120) n++; return n; });
+await page.waitForFunction(() => document.querySelector(".avatar-canvas").getAttribute("aria-label").includes("levanta o braço"));
+check("avatar desenhado e descrito em texto alternativo", (await px()) > 100);
+const antes = await page.locator(".avatar-canvas").evaluate((c) => c.toDataURL());
+await page.getByRole("button", { name: "Tocar", exact: true }).click();
+await page.waitForTimeout(900);
+check("botão vira Pausar e a animação avança", (await page.getByRole("button", { name: "Pausar" }).count()) === 1 && Number(await page.locator(".avatar-pos input").inputValue()) > 0.05);
+await page.getByRole("button", { name: "Pausar" }).click();
+check("quadro mudou durante a animação", antes !== await page.locator(".avatar-canvas").evaluate((c) => c.toDataURL()));
+await page.locator(".avatar-pos input").evaluate((e) => { e.value = 0.5; e.dispatchEvent(new Event("input")); });
+const meio = await page.locator(".avatar-canvas").evaluate((c) => c.toDataURL());
+await page.getByRole("button", { name: "Girar avatar para a direita" }.name ? { name: "Girar o avatar para a direita" } : {}).click();
+check("girar muda a vista", meio !== await page.locator(".avatar-canvas").evaluate((c) => c.toDataURL()));
+check("velocidades e repetir existem", (await page.locator('.avatar-player [aria-pressed]').count()) === 3 && (await page.locator('.avatar-player input[type=checkbox]').count()) === 1);
 check("mostra variações regionais (vazio explicado)", (await page.locator("#termo").innerText()).includes("Nenhuma variação regional"));
 check("links para o atlas 3D", (await page.locator("#termo .links a").count()) === 2);
 await page.screenshot({ path: `${OUT}/11-glossario-termo.png` });
@@ -166,9 +183,9 @@ if (TOKEN) {
   }));
   check("vídeo do sinal é reproduzível", meta.dur > 0.5 && meta.src.startsWith("media/"), JSON.stringify(meta));
   check("provisório exibe aviso de conteúdo não validado", (await pub.locator("#termo .validacao").innerText()).includes("provisório"));
-  await pub.getByRole("button", { name: "0,5×" }).click();
+  await pub.locator(".player").getByRole("button", { name: "0,5×" }).click();
   check("controle de velocidade aplica 0,5×", await pub.evaluate(() => document.querySelector("#termo video").playbackRate === 0.5));
-  await pub.getByLabel("Repetir").check();
+  await pub.locator(".player").getByLabel("Repetir").check();
   check("opção repetir ativa o loop", await pub.evaluate(() => document.querySelector("#termo video").loop === true));
   await pub.screenshot({ path: `${OUT}/13-termo-com-video.png` });
 

@@ -225,3 +225,10 @@ main section { margin-bottom: 1.25rem; }
 
 .selo.demonstracao { color: #3b0a52; background: #f0e1fa; }
 .sinal.demo { border-color: #3b0a52; }
+
+.avatar-tela { background: #16202c; border-radius: 6px; }
+.avatar-canvas { display: block; width: 100%; aspect-ratio: 4 / 3; max-height: 26rem; border-radius: 6px; touch-action: pan-y; }
+.avatar-canvas:focus-visible { outline: 3px solid #ffd23f; outline-offset: 2px; }
+.avatar-pos { display: flex; align-items: center; gap: .75rem; margin-top: .5rem; min-height: 44px; }
+.avatar-pos input { flex: 1; min-height: 44px; }
+.aviso-demo { margin: .5rem 0; font-weight: 600; }

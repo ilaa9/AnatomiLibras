@@ -1,0 +1,19 @@
+{
+  "titulo": "Animação 3D de demonstração",
+  "aviso": "Esta animação NÃO é um sinal em LIBRAS. É um movimento genérico (levantar o braço direito e girar a mão) para demonstrar o player 3D.",
+  "nao_e_sinal": true,
+  "licenca": "CC0-1.0",
+  "autor": "Equipe AnatomiLibras",
+  "descricao": "O avatar levanta o braço direito até a altura do rosto com a mão aberta, gira o punho para os dois lados e volta à posição de descanso.",
+  "canais": ["flex", "abd", "cot", "giro", "curl"],
+  "unidades": "graus; curl de 0 (mão aberta) a 1 (mão fechada)",
+  "quadros": [
+    {"t": 0.0, "flex": 5,   "abd": 8,  "cot": 10,  "giro": 0,   "curl": 0.5},
+    {"t": 1.2, "flex": 70,  "abd": 15, "cot": 90,  "giro": 0,   "curl": 0.1},
+    {"t": 2.4, "flex": 95,  "abd": 25, "cot": 115, "giro": 0,   "curl": 0.0},
+    {"t": 3.0, "flex": 95,  "abd": 25, "cot": 115, "giro": 50,  "curl": 0.0},
+    {"t": 3.6, "flex": 95,  "abd": 25, "cot": 115, "giro": -50, "curl": 0.0},
+    {"t": 4.2, "flex": 95,  "abd": 25, "cot": 115, "giro": 0,   "curl": 0.0},
+    {"t": 5.4, "flex": 5,   "abd": 8,  "cot": 10,  "giro": 0,   "curl": 0.5}
+  ]
+}
