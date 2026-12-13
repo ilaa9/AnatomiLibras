@@ -1,3 +1,4 @@
+import { makeAvatarPlayer } from "./avatar.js";
 import { $, el, api, announce, norm, renderSignBox, mediaUrl } from "./common.js";
 
 const state = { terms: [], systems: [], q: "", system: "", lastOpened: null };
@@ -71,6 +72,11 @@ async function showTerm(slug) {
 
   // 1) o sinal em LIBRAS, em destaque
   box.append(section("Sinal em LIBRAS", renderSignBox(t.sign, t.name)));
+
+  // 1b) animação 3D de demonstração (formato que receberá os sinais reais depois de validados)
+  box.append(section("Animação 3D (demonstração)", el("p", { class: "aviso-demo",
+    text: "Atenção: esta animação é genérica e NÃO é um sinal em LIBRAS. Ela só demonstra como os sinais serão animados em 3D." }),
+    makeAvatarPlayer("/static/demo/animacao-demonstracao.json", `Animação 3D de demonstração, não é um sinal em LIBRAS: ${t.name}`)));
 
   // 2) definição e imagem
   box.append(section("Definição", el("p", { text: t.definition })));
