@@ -9,7 +9,7 @@ import unicodedata
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 
 from . import db as dbm
-from . import glossary
+from . import contas, glossary
 
 CSP = (
     "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; "
@@ -41,6 +41,13 @@ def create_app(db_path=None):
     app.config["MAX_CONTENT_LENGTH"] = 101 * 1024 * 1024  # vídeos de até 100 MB + campos do formulário
     os.makedirs(app.config["UPLOAD_DIR"], exist_ok=True)
     app.register_blueprint(glossary.bp)
+    app.register_blueprint(contas.bp)
+    secret = os.environ.get("ANATOMILIBRAS_SECRET")
+    if not secret:
+        import secrets as _secrets
+        secret = _secrets.token_hex(32)  # sem segredo fixo, as sessões se perdem a cada reinício
+    app.config.update(SECRET_KEY=secret, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                      SESSION_COOKIE_SECURE=os.environ.get("ANATOMILIBRAS_HTTPS") == "1")
 
     with dbm.connect(app.config["DB_PATH"]) as conn:
         dbm.init_db(conn)
@@ -62,6 +69,8 @@ def create_app(db_path=None):
         resp.headers["Content-Security-Policy"] = CSP
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Referrer-Policy"] = "same-origin"
+        if request.path.startswith("/api/conta") or request.path.startswith("/api/painel") or request.path.startswith("/api/gestao"):
+            resp.headers["Cache-Control"] = "no-store"
         return resp
 
     @app.get("/")
@@ -72,6 +81,12 @@ def create_app(db_path=None):
     @app.get("/glossario.html")
     def glossario_page():
         return send_from_directory(app.static_folder, "glossario.html")
+
+    @app.get("/entrar.html")
+    @app.get("/painel.html")
+    @app.get("/suporte.html")
+    def conta_pages():
+        return send_from_directory(app.static_folder, request.path.lstrip("/"))
 
     @app.get("/admin.html")
     def admin_page():

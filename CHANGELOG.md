@@ -2,6 +2,9 @@
 
 Cada sprint tem release notes completas em `docs/release-notes/`.
 
+## v0.6.0 — Sprint 5 (painéis e gestão institucional)
+- Painéis do estudante, do professor e do administrador; contas, turmas, indicadores, feedback e suporte; dados fictícios de demonstração online. Ver `docs/release-notes/sprint-5.md`.
+
 ## v0.5.0 — Animação 3D de demonstração
 - Avatar 3D (Canvas 2D) com animação por quadros-chave na página do termo; não é sinal em LIBRAS. Ver `docs/release-notes/sprint-3-1-v0.5.0.md`.
 

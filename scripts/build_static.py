@@ -23,6 +23,26 @@ def write_json(out, rel, payload):
     path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+def export_demo(app, db_path, out):
+    """Painéis de exemplo (Sprint 5) com dados FICTÍCIOS gerados por backend.demo."""
+    from backend import db as dbm, demo
+    with dbm.connect(db_path) as conn:
+        demo.build_demo(conn)
+    h = {"X-Requested-With": "anatomilibras"}
+    for email, perfil, saidas in (
+        ("estudante@demo.invalid", "estudante", [("/api/painel/estudante", "painel-estudante")]),
+        ("professor@demo.invalid", "professor", [("/api/painel/professor", "painel-professor")]),
+        ("admin@demo.invalid", "administrador", [
+            ("/api/painel/administrador", "painel-administrador"), ("/api/gestao/usuarios", "usuarios"),
+            ("/api/gestao/turmas", "turmas"), ("/api/gestao/feedback", "mensagens")]),
+    ):
+        c = app.test_client()
+        r = c.post("/api/conta/entrar", json={"email": email, "senha": demo.DEMO_PASSWORD}, headers=h)
+        assert r.status_code == 200, r.get_json()
+        for url, nome in saidas:
+            write_json(out, f"api/demo/{nome}", c.get(url).get_json())
+
+
 def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "site"
     if out.exists():
@@ -31,7 +51,7 @@ def main():
     for sub in ("css", "js", "demo"):
         shutil.copytree(ROOT / "backend" / "static" / sub, out / "static" / sub)
 
-    for page in ("index.html", "glossario.html", "admin.html"):
+    for page in ("index.html", "glossario.html", "admin.html", "entrar.html", "painel.html", "suporte.html"):
         html = (ROOT / "backend" / "static" / page).read_text(encoding="utf-8")
         html = html.replace('<meta charset="utf-8">',
                             '<meta charset="utf-8">\n  <meta name="anatomilibras-modo" content="estatico">', 1)
@@ -39,7 +59,9 @@ def main():
     (out / ".nojekyll").write_text("")
 
     with tempfile.TemporaryDirectory() as tmp:
-        client = create_app(str(Path(tmp) / "build.db")).test_client()
+        db_path = str(Path(tmp) / "build.db")
+        app = create_app(db_path)
+        client = app.test_client()
         get = lambda url: client.get(url).get_json()  # noqa: E731
         systems = get("/api/systems")
         write_json(out, "api/systems", systems)
@@ -55,6 +77,7 @@ def main():
                 write_json(out, f"api/structures/{st['slug']}", detail)
         for t in terms:
             write_json(out, f"api/terms/{t}", get(f"/api/terms/{t}"))
+        export_demo(app, db_path, out)
     print(f"Site estático gerado em {out}")
 
 

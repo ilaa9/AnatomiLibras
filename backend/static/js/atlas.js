@@ -1,6 +1,6 @@
-import { AtlasViewer } from "./viewer.js";
+import { AtlasViewer } from "./viewer.js?v=0.6.0";
 
-import { $, el, api, announce, norm, renderSignBox } from "./common.js";
+import { $, el, api, announce, norm, renderSignBox, registrar } from "./common.js?v=0.6.0";
 
 const state = { systems: [], system: null, atlas: null, selected: null, filter: "" };
 const viewer = new AtlasViewer($("canvas"), {
@@ -151,6 +151,7 @@ async function selectStructure(slug, { fromViewer = false } = {}) {
     const data = await api(`/api/structures/${encodeURIComponent(slug)}`);
     if (state.selected !== slug) return; // seleção mudou enquanto carregava
     renderDetail(data);
+    registrar("estrutura", slug);
     setHash(state.system, slug);
     announce(`Selecionado: ${data.name}. ${data.term ? data.term.sign.label + "." : ""}`);
   } catch (err) {

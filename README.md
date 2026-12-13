@@ -3,8 +3,8 @@
 Plataforma web educacional que integra o ensino de Anatomia Humana à Língua Brasileira de Sinais (LIBRAS),
 para dar autonomia a estudantes surdos no ensino superior da área da saúde.
 
-**Estado atual:** Sprint 3 (atlas anatômico 3D) e Sprint 2 (glossário em LIBRAS). Veja o [changelog](CHANGELOG.md) e as
-release notes de cada sprint: [Sprint 2](docs/release-notes/sprint-2.md) · [Sprint 3](docs/release-notes/sprint-3.md). Toda sprint publica suas release notes em `docs/release-notes/`.
+**Estado atual:** Sprint 5 (painéis e gestão), Sprint 3 (atlas anatômico 3D) e Sprint 2 (glossário em LIBRAS). Veja o [changelog](CHANGELOG.md) e as
+release notes de cada sprint: [Sprint 2](docs/release-notes/sprint-2.md) · [Sprint 3](docs/release-notes/sprint-3.md) · [Sprint 5](docs/release-notes/sprint-5.md). Toda sprint publica suas release notes em `docs/release-notes/`.
 
 **Demonstração online:** https://ilaa9.github.io/AnatomiLibras/ (versão estática, somente leitura).
 
@@ -33,6 +33,16 @@ ANATOMILIBRAS_ADMIN_TOKEN='um-token-longo-e-secreto' python -m backend.app
 Sem o token, as rotas de gestão ficam desativadas. Vídeos e imagens enviados ficam na pasta `uploads/`
 (ou em `ANATOMILIBRAS_UPLOADS`). Em produção, sirva o sistema apenas por HTTPS.
 
+Para **contas e painéis** (Sprint 5), crie a instituição e o primeiro administrador no terminal e defina um segredo para as sessões:
+
+```bash
+python -m backend.manage instituicao "Nome da instituição"
+python -m backend.manage admin --instituicao 1 --nome "Seu nome" --email voce@instituicao.br
+ANATOMILIBRAS_SECRET='um-segredo-longo' ANATOMILIBRAS_HTTPS=1 python -m backend.app   # HTTPS=1 só atrás de HTTPS
+```
+
+`python -m backend.manage demo` cria dados **fictícios** para testar os painéis localmente (nunca use em produção).
+
 Para gerar a versão estática (GitHub Pages): `python scripts/build_static.py` (saída em `site/`; publicada na branch `gh-pages`).
 
 O banco SQLite (`anatomilibras.db`) é criado e populado na primeira execução. Para outro caminho,
@@ -43,6 +53,9 @@ defina `ANATOMILIBRAS_DB`.
 ```
 backend/
   app.py            API REST (Flask) e servidor dos arquivos estáticos
+  contas.py         contas, perfis, painéis, gestão institucional e feedback (Sprint 5)
+  manage.py         comandos do operador: instituição, administrador, dados de demonstração
+  demo.py           dados FICTÍCIOS de demonstração
   glossary.py       glossário em LIBRAS: consulta pública, gestão, uploads, validação e histórico
   db.py             esquema SQLite, cadastro de modelos com licença obrigatória, carga inicial
   atlas_data.py     sistemas, termos e estruturas (modelos esquemáticos, CC0-1.0)
@@ -57,6 +70,8 @@ scripts/
 tests/
   test_api.py       testes de API e dados (pytest)
   test_glossary.py  testes do glossário e da gestão (pytest)
+  test_contas.py    testes de contas, permissões, painéis e feedback (pytest)
+  e2e_paineis.mjs   testes dos painéis no navegador
   e2e.mjs           testes do atlas no navegador (Playwright + Chrome)
   e2e_glossario.mjs testes do glossário e da gestão no navegador
 docs/release-notes/ release notes de cada sprint

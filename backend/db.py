@@ -90,6 +90,68 @@ CREATE TABLE IF NOT EXISTS structures (
     position    INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_structures_system ON structures(system_id, position);
+-- Sprint 5: instituições, turmas, contas, acompanhamento e suporte -------------------
+CREATE TABLE IF NOT EXISTS institutions (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 3 AND 120),
+    code        TEXT NOT NULL UNIQUE,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS classes (
+    id             INTEGER PRIMARY KEY,
+    institution_id INTEGER NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    name           TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 2 AND 120),
+    code           TEXT NOT NULL UNIQUE,
+    teacher_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    active         INTEGER NOT NULL DEFAULT 1,
+    created_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS users (
+    id             INTEGER PRIMARY KEY,
+    name           TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 2 AND 120),
+    email          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash  TEXT NOT NULL,
+    role           TEXT NOT NULL CHECK (role IN ('estudante', 'professor', 'administrador')),
+    institution_id INTEGER NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+    class_id       INTEGER REFERENCES classes(id) ON DELETE SET NULL,
+    active         INTEGER NOT NULL DEFAULT 1,
+    must_change    INTEGER NOT NULL DEFAULT 0,
+    consent_at     TEXT,
+    created_at     TEXT NOT NULL,
+    last_login     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_users_inst ON users(institution_id, role);
+CREATE TABLE IF NOT EXISTS events (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind     TEXT NOT NULL CHECK (kind IN ('termo', 'estrutura')),
+    ref      TEXT NOT NULL,
+    at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id, at);
+-- resultados de atividades (alimentados pelos quizzes da Sprint 4)
+CREATE TABLE IF NOT EXISTS results (
+    id        INTEGER PRIMARY KEY,
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    activity  TEXT NOT NULL CHECK (length(trim(activity)) BETWEEN 2 AND 120),
+    theme     TEXT NOT NULL,
+    score     INTEGER NOT NULL CHECK (score >= 0),
+    max_score INTEGER NOT NULL CHECK (max_score > 0 AND score <= max_score),
+    at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_results_user ON results(user_id, at);
+CREATE TABLE IF NOT EXISTS feedback (
+    id             INTEGER PRIMARY KEY,
+    user_id        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    institution_id INTEGER REFERENCES institutions(id) ON DELETE SET NULL,
+    kind           TEXT NOT NULL CHECK (kind IN ('duvida', 'sugestao', 'problema', 'comunidade_surda')),
+    message        TEXT NOT NULL CHECK (length(trim(message)) BETWEEN 5 AND 2000),
+    contact        TEXT,
+    status         TEXT NOT NULL DEFAULT 'aberto' CHECK (status IN ('aberto', 'em_andamento', 'respondido')),
+    reply          TEXT,
+    created_at     TEXT NOT NULL,
+    answered_at    TEXT
+);
 """
 
 
