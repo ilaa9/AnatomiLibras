@@ -7,9 +7,12 @@ Perfis: estudante, professor e administrador (institucional).
 """
 import hashlib
 import hmac
+import os
 import re
 import secrets
+import smtplib
 import time
+from email.message import EmailMessage
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, jsonify, request, session
@@ -31,11 +34,14 @@ LOW_SCORE = 60  # % abaixo do qual um tema precisa de reforço
 
 _attempts = {}   # (email, ip) -> [falhas, início da janela]
 _feedback_hits = {}  # ip -> [horários]
+_recovery_hits = {}  # ip -> [horários]
+RESET_HOURS = 24
 
 
 def reset_limits():
     _attempts.clear()
     _feedback_hits.clear()
+    _recovery_hits.clear()
 
 
 # ------------------------------------------------------------------ utilidades
@@ -314,7 +320,7 @@ def _event_label(conn, kind, ref):
         r = conn.execute("SELECT name_pt FROM terms WHERE slug = ?", (ref,)).fetchone()
         return (r["name_pt"], f"glossario.html#/termo/{ref}") if r else (ref, None)
     r = conn.execute("SELECT st.name_pt, s.slug AS sys FROM structures st JOIN systems s ON s.id = st.system_id WHERE st.slug = ?", (ref,)).fetchone()
-    return (r["name_pt"], f"index.html#/atlas/{r['sys']}/{ref}") if r else (ref, None)
+    return (r["name_pt"], f"atlas.html#/atlas/{r['sys']}/{ref}") if r else (ref, None)
 
 
 def student_summary(conn, uid):
@@ -350,7 +356,7 @@ def student_panel(conn, u):
     return {
         "usuario": user_payload(u, conn), "resumo": summary, "recentes": recents, "por_sistema": by_system,
         "atividades": acts, "evolucao": [a["percentual"] for a in reversed(acts)],
-        "atalhos": [{"nome": "Atlas 3D", "link": "index.html"}, {"nome": "Glossário em LIBRAS", "link": "glossario.html"},
+        "atalhos": [{"nome": "Atlas 3D", "link": "atlas.html"}, {"nome": "Glossário em LIBRAS", "link": "glossario.html"},
                     {"nome": "Videoaulas (Sprint 4, em breve)", "link": None}],
     }
 
@@ -378,7 +384,7 @@ def teacher_panel(conn, u, class_id):
             "sistema": s["name_pt"], "slug": s["slug"],
             "termos": conn.execute("SELECT COUNT(*) FROM terms WHERE system_id = ?", (s["id"],)).fetchone()[0],
             "estruturas": conn.execute("SELECT COUNT(*) FROM structures WHERE system_id = ?", (s["id"],)).fetchone()[0],
-            "link": f"index.html#/atlas/{s['slug']}"})
+            "link": f"atlas.html#/atlas/{s['slug']}"})
     chosen = next((c for c in classes if c["id"] == class_id), None) if class_id else (classes[0] if classes else None)
     if class_id and chosen is None:
         fail("Turma não encontrada ou sem permissão de acesso.", 404)
@@ -686,3 +692,139 @@ def answer_feedback(fid):
                  (status, reply if reply is not None else f["reply"], iso(now()) if status == "respondido" else None, fid))
     conn.commit()
     return jsonify(next(x for x in _feedback_rows(conn, u["institution_id"]) if x["id"] == fid))
+
+
+# -------------------------------------------------- perfil, dados e recuperação de senha
+@bp.put("/api/conta")
+def update_profile():
+    u = need_user()
+    data = body()
+    name = text(data, "nome", "o nome", 2, 120)
+    conn = get_db()
+    conn.execute("UPDATE users SET name = ? WHERE id = ?", (name, u["id"]))
+    conn.commit()
+    return jsonify(user_payload(conn.execute("SELECT * FROM users WHERE id = ?", (u["id"],)).fetchone(), conn))
+
+
+@bp.get("/api/conta/meus-dados")
+def export_my_data():
+    """Direito de acesso e portabilidade (LGPD): tudo o que a plataforma guarda sobre a pessoa."""
+    u = need_user()
+    conn = get_db()
+    me = user_payload(u, conn)
+    me.pop("autenticado", None)
+    out = {
+        "conta": {**me, "criada_em": u["created_at"], "aceite_privacidade_em": u["consent_at"], "ultimo_acesso": u["last_login"]},
+        "acessos": [{"tipo": r["kind"], "ref": r["ref"], "em": r["at"]} for r in conn.execute("SELECT kind, ref, at FROM events WHERE user_id = ? ORDER BY at", (u["id"],))],
+        "resultados": [{"atividade": r["activity"], "tema": r["theme"], "pontos": r["score"], "maximo": r["max_score"], "em": r["at"]}
+                       for r in conn.execute("SELECT * FROM results WHERE user_id = ? ORDER BY at", (u["id"],))],
+        "mensagens": [{"tipo": r["kind"], "mensagem": r["message"], "contato": r["contact"], "situacao": r["status"], "em": r["created_at"]}
+                      for r in conn.execute("SELECT * FROM feedback WHERE user_id = ? ORDER BY created_at", (u["id"],))],
+    }
+    resp = jsonify(out)
+    resp.headers["Content-Disposition"] = 'attachment; filename="meus-dados-anatomilibras.json"'
+    return resp
+
+
+def _hash_token(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def issue_reset_token(conn, user_id, request_id=None):
+    """Gera um link de redefinição de uso único (24 h). Devolve o token, que não fica guardado em claro."""
+    token = secrets.token_urlsafe(32)
+    expires = iso(now() + timedelta(hours=RESET_HOURS))
+    conn.execute("UPDATE password_resets SET token_hash = NULL, status = 'usado' WHERE user_id = ? AND status = 'link_gerado'", (user_id,))
+    if request_id:
+        conn.execute("UPDATE password_resets SET token_hash = ?, status = 'link_gerado', expires_at = ? WHERE id = ?", (_hash_token(token), expires, request_id))
+    else:
+        conn.execute("INSERT INTO password_resets (user_id, token_hash, status, requested_at, expires_at) VALUES (?,?,?,?,?)",
+                     (user_id, _hash_token(token), "link_gerado", iso(now()), expires))
+    conn.commit()
+    return token
+
+
+def smtp_configured():
+    return bool(os.environ.get("ANATOMILIBRAS_SMTP_HOST") and os.environ.get("ANATOMILIBRAS_SMTP_FROM") and os.environ.get("ANATOMILIBRAS_PUBLIC_URL"))
+
+
+def send_mail(to, subject, text_body):
+    """Envio por SMTP (opcional). Substituível nos testes."""
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = os.environ["ANATOMILIBRAS_SMTP_FROM"], to, subject
+    msg.set_content(text_body)
+    with smtplib.SMTP(os.environ["ANATOMILIBRAS_SMTP_HOST"], int(os.environ.get("ANATOMILIBRAS_SMTP_PORT", "587")), timeout=15) as s:
+        s.starttls()
+        if os.environ.get("ANATOMILIBRAS_SMTP_USER"):
+            s.login(os.environ["ANATOMILIBRAS_SMTP_USER"], os.environ.get("ANATOMILIBRAS_SMTP_PASSWORD", ""))
+        s.send_message(msg)
+
+
+@bp.post("/api/conta/recuperar")
+def request_recovery():
+    """Pedido de recuperação. A resposta é sempre a mesma, exista ou não a conta (não revela quem tem cadastro)."""
+    data = body()
+    email = text(data, "email", "o e-mail", 3, 320).lower()
+    ip = request.remote_addr
+    recent = [t for t in _recovery_hits.get(ip, []) if time.time() - t < 600]
+    if len(recent) >= 5:
+        fail("Muitos pedidos em pouco tempo. Tente novamente em alguns minutos.", 429)
+    _recovery_hits[ip] = recent + [time.time()]
+    conn = get_db()
+    u = conn.execute("SELECT * FROM users WHERE email = ? AND active = 1", (email,)).fetchone()
+    by_email = False
+    if u:
+        if smtp_configured():
+            token = issue_reset_token(conn, u["id"])
+            link = f"{os.environ['ANATOMILIBRAS_PUBLIC_URL'].rstrip('/')}/entrar.html#/redefinir/{token}"
+            try:
+                send_mail(u["email"], "AnatomiLibras: redefinir a senha",
+                          f"Olá, {u['name']}.\n\nPara criar uma nova senha, abra o link abaixo (vale por {RESET_HOURS} horas e só funciona uma vez):\n{link}\n\nSe não foi você, ignore esta mensagem.")
+                by_email = True
+            except Exception:  # noqa: BLE001 - sem e-mail, cai no pedido para o administrador
+                conn.execute("UPDATE password_resets SET token_hash = NULL, status = 'pendente' WHERE token_hash = ?", (_hash_token(token),))
+                conn.commit()
+        if not by_email and not conn.execute("SELECT 1 FROM password_resets WHERE user_id = ? AND status = 'pendente'", (u["id"],)).fetchone():
+            conn.execute("INSERT INTO password_resets (user_id, requested_at) VALUES (?,?)", (u["id"], iso(now())))
+            conn.commit()
+    return jsonify(ok=True, mensagem=("Se o e-mail estiver cadastrado, enviamos as instruções para ele." if smtp_configured()
+                                       else "Se o e-mail estiver cadastrado, o administrador da sua instituição recebeu seu pedido e vai entregar um link para você criar a nova senha."))
+
+
+@bp.post("/api/conta/redefinir")
+def reset_password_with_token():
+    data = body()
+    token = data.get("token")
+    new = valid_password(data.get("nova"))
+    if not isinstance(token, str) or not token:
+        fail("Link inválido.", 400)
+    conn = get_db()
+    row = conn.execute("SELECT * FROM password_resets WHERE token_hash = ? AND status = 'link_gerado'", (_hash_token(token),)).fetchone()
+    if row is None or row["expires_at"] < iso(now()):
+        fail("Este link não é válido ou já expirou. Peça um novo.", 400)
+    conn.execute("UPDATE users SET password_hash = ?, must_change = 0 WHERE id = ?", (hash_password(new), row["user_id"]))
+    conn.execute("UPDATE password_resets SET status = 'usado', token_hash = NULL, used_at = ? WHERE id = ?", (iso(now()), row["id"]))
+    conn.commit()
+    return jsonify(ok=True)
+
+
+@bp.get("/api/gestao/recuperacoes")
+def list_recoveries():
+    a = need_user("administrador")
+    rows = get_db().execute(
+        """SELECT r.id, r.requested_at, u.name, u.email, u.role FROM password_resets r JOIN users u ON u.id = r.user_id
+           WHERE u.institution_id = ? AND r.status = 'pendente' ORDER BY r.requested_at""", (a["institution_id"],)).fetchall()
+    return jsonify([{"id": r["id"], "nome": r["name"], "email": r["email"], "perfil_nome": ROLE_LABELS[r["role"]], "em": r["requested_at"]} for r in rows])
+
+
+@bp.post("/api/gestao/recuperacoes/<int:rid>/link")
+def make_recovery_link(rid):
+    a = need_user("administrador")
+    conn = get_db()
+    row = conn.execute(
+        """SELECT r.id, r.user_id FROM password_resets r JOIN users u ON u.id = r.user_id
+           WHERE r.id = ? AND u.institution_id = ? AND r.status = 'pendente'""", (rid, a["institution_id"])).fetchone()
+    if row is None:
+        fail("Pedido não encontrado.", 404)
+    token = issue_reset_token(conn, row["user_id"], rid)
+    return jsonify(caminho=f"entrar.html#/redefinir/{token}", validade_horas=RESET_HOURS)

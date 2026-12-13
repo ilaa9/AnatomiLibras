@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Logotipo do AnatomiLibras">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6a3de8"/><stop offset="1" stop-color="#0a64d4"/></linearGradient></defs>
+  <rect width="64" height="64" rx="18" fill="url(#g)"/>
+  <circle cx="22" cy="42" r="6" fill="#ffc83d"/>
+  <path d="M30 42a12 12 0 0 1 12-12" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+  <path d="M30 31a23 23 0 0 1 23-23" fill="none" stroke="#7df0e0" stroke-width="5" stroke-linecap="round" transform="translate(-4 8)"/>
+  <path d="M38 52a14 14 0 0 0 14-14" fill="none" stroke="#ff8ab0" stroke-width="5" stroke-linecap="round"/>
+</svg>

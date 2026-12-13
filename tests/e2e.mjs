@@ -3,7 +3,8 @@
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
-const URL = process.argv[2] || "http://127.0.0.1:5055";
+const BASE = process.argv[2] || "http://127.0.0.1:5055";
+const URL = `${BASE}/atlas.html`;
 const OUT = process.env.E2E_OUT || "test-output";
 const results = [];
 const check = (name, ok, extra = "") => { results.push([name, !!ok, extra]); console.log(`${ok ? "PASS" : "FAIL"}  ${name} ${extra}`); };
@@ -123,7 +124,7 @@ const cred = await page.locator("#creditos").innerText();
 check("créditos exibem autor, fonte e licença", cred.includes("CC0-1.0") && cred.includes("Autor:") && cred.includes("Fonte:"));
 
 // link direto
-await page.goto(`${URL}/#/atlas/cardiovascular/aorta`);
+await page.goto(`${URL}#/atlas/cardiovascular/aorta`);
 await page.reload();
 await page.waitForFunction(() => document.querySelector("#detalhe h3")?.textContent === "Aorta");
 check("link direto abre a estrutura", true);

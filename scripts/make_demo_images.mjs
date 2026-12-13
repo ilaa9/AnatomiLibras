@@ -14,7 +14,7 @@ let n = 0;
 for (const t of terms) {
   const detail = await (await fetch(`${URL}/api/terms/${t.slug}`)).json();
   const st = detail.structures[0];
-  await page.goto(`${URL}/index.html#/atlas/${st.system.slug}/${st.slug}`);
+  await page.goto(`${URL}/atlas.html#/atlas/${st.system.slug}/${st.slug}`);
   await page.reload();
   await page.waitForFunction((slug) => document.querySelector("#detalhe h3") && document.querySelector('#estruturas .nome[aria-pressed="true"]')?.dataset.slug === slug, st.slug);
   await page.evaluate((slug) => { window.anatomilibras.viewer.focus(slug); }, st.slug);

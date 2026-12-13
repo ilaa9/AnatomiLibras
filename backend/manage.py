@@ -2,6 +2,7 @@
 
   python -m backend.manage instituicao "Nome da instituição"
   python -m backend.manage admin --instituicao 1 --nome "Nome" --email a@b.br      (a senha é pedida no terminal)
+  python -m backend.manage senha --email a@b.br                                 (gera link de redefinição para quem perdeu o acesso)
   python -m backend.manage demo                                                    (dados FICTÍCIOS, só para testes locais)
 """
 import argparse
@@ -21,6 +22,8 @@ def main(argv=None):
     b.add_argument("--instituicao", type=int, required=True)
     b.add_argument("--nome", required=True)
     b.add_argument("--email", required=True)
+    c = sub.add_parser("senha")
+    c.add_argument("--email", required=True)
     sub.add_parser("demo")
     args = ap.parse_args(argv)
     conn = dbm.connect(os.environ.get("ANATOMILIBRAS_DB", "anatomilibras.db"))
@@ -41,6 +44,13 @@ def main(argv=None):
             (args.nome, args.email.lower(), contas.hash_password(password), "administrador", args.instituicao, stamp, stamp))
         conn.commit()
         print("Administrador criado.")
+    elif args.cmd == "senha":
+        u = conn.execute("SELECT id FROM users WHERE email = ?", (args.email.lower(),)).fetchone()
+        if u is None:
+            sys.exit("Usuário não encontrado.")
+        token = contas.issue_reset_token(conn, u["id"])
+        print(f"Link de redefinição (vale {contas.RESET_HOURS} h, uso único): entrar.html#/redefinir/{token}")
+        print("Entregue à pessoa pelo endereço do site, por exemplo https://SEU-SITE/entrar.html#/redefinir/...")
     else:
         if conn.execute("SELECT 1 FROM institutions WHERE code = 'INST-DEMO22'").fetchone():
             sys.exit("Os dados de demonstração já existem neste banco.")

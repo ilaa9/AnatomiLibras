@@ -140,6 +140,16 @@ CREATE TABLE IF NOT EXISTS results (
     at        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_results_user ON results(user_id, at);
+-- pedidos de recuperação de senha: o token só existe depois de gerado (guarda-se apenas o hash)
+CREATE TABLE IF NOT EXISTS password_resets (
+    id           INTEGER PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash   TEXT UNIQUE,
+    status       TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente', 'link_gerado', 'usado')),
+    requested_at TEXT NOT NULL,
+    expires_at   TEXT,
+    used_at      TEXT
+);
 CREATE TABLE IF NOT EXISTS feedback (
     id             INTEGER PRIMARY KEY,
     user_id        INTEGER REFERENCES users(id) ON DELETE SET NULL,

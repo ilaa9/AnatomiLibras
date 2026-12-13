@@ -1,4 +1,4 @@
-import { $, ESTATICO, enviar, quemSou } from "./common.js?v=0.6.0";
+import { $, ESTATICO, enviar, quemSou } from "./common.js?v=0.7.0";
 
 function erro(msg) {
   const e = $("erro");
@@ -6,7 +6,13 @@ function erro(msg) {
   e.hidden = !msg;
 }
 
+function mostrar(qual) {
+  for (const f of ["form-entrar", "form-cadastro", "form-recuperar", "form-redefinir"]) $(f).hidden = f !== qual;
+  erro("");
+}
+
 function aba(cadastro) {
+  mostrar(cadastro ? "form-cadastro" : "form-entrar");
   $("form-entrar").hidden = cadastro;
   $("form-cadastro").hidden = !cadastro;
   $("aba-entrar").setAttribute("aria-pressed", String(!cadastro));
@@ -42,6 +48,29 @@ if (ESTATICO) {
   aviso.append(p, ul);
 } else {
   quemSou().then((u) => { if (u) location.href = "painel.html"; });
+  const rota = location.hash.match(/^#\/redefinir\/(.+)$/);
+  if (rota) {
+    mostrar("form-redefinir");
+    $("form-redefinir").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      erro("");
+      const r = await enviar("api/conta/redefinir", { token: decodeURIComponent(rota[1]), nova: $("n-senha").value });
+      if (!r.ok) return erro(r.erro);
+      history.replaceState(null, "", "entrar.html");
+      aba(false);
+      $("form-entrar").prepend(Object.assign(document.createElement("p"), { className: "ok", role: "status", textContent: "Senha alterada. Entre com a nova senha." }));
+    });
+  }
+  $("abrir-recuperar").addEventListener("click", () => { mostrar("form-recuperar"); $("r-email").focus(); });
+  $("voltar-entrar").addEventListener("click", () => aba(false));
+  $("form-recuperar").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    erro("");
+    const r = await enviar("api/conta/recuperar", { email: $("r-email").value });
+    if (!r.ok) return erro(r.erro);
+    $("r-ok").textContent = r.dados.mensagem;
+    $("r-ok").hidden = false;
+  });
   $("aba-entrar").addEventListener("click", () => aba(false));
   $("aba-cadastro").addEventListener("click", () => aba(true));
   $("form-entrar").addEventListener("submit", (e) => {

@@ -66,7 +66,7 @@ if (MODO === "servidor") {
   await p.goto(`${URL}/glossario.html#/termo/femur`);
   await p.waitForSelector("#termo h1");
   await p.waitForTimeout(500);
-  await p.goto(`${URL}/index.html#/atlas/esqueletico/femur-direito`);
+  await p.goto(`${URL}/atlas.html#/atlas/esqueletico/femur-direito`);
   await p.waitForSelector("#detalhe h3");
   await p.waitForTimeout(500);
   await p.goto(`${URL}/painel.html`);
@@ -86,7 +86,7 @@ if (MODO === "servidor") {
   await entrar(p, "estudante@demo.invalid");
   check("estudante demo: gráfico de evolução com texto alternativo", (await p.locator("svg.grafico[role=img]").getAttribute("aria-label")).includes("Desempenho por atividade"));
   check("estudante demo: tabela alternativa existe", (await p.locator("details.dados table").count()) === 1);
-  check("estudante demo: atalhos para atlas e glossário", (await p.locator('#painel a[href="index.html"]').count()) === 1 && (await p.locator('#painel a[href="glossario.html"]').count()) === 1);
+  check("estudante demo: atalhos para atlas e glossário", (await p.locator('#painel a[href="atlas.html"]').count()) === 1 && (await p.locator('#painel a[href="glossario.html"]').count()) === 1);
   check("estudante não vê links de gestão", (await p.locator("#painel").innerText()).includes("Administrador") === false);
   check("celular (390px) sem rolagem horizontal", await semOverflow(p));
   await p.screenshot({ path: `${OUT}/21-painel-estudante-celular.png`, fullPage: true });

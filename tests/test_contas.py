@@ -333,3 +333,140 @@ def test_manage_cli_creates_institution_and_admin(tmp_path, monkeypatch, capsys)
     manage.main(["admin", "--instituicao", "1", "--nome", "Admin Teste", "--email", "ADM@teste.br"])
     c = create_app(str(tmp_path / "m.db")).test_client()
     assert c.post("/api/conta/entrar", json={"email": "adm@teste.br", "senha": PW}, headers=H).status_code == 200
+
+
+# ------------------------------------------- Sprint 1: perfil, dados, recuperação
+def token_from(caminho):
+    return caminho.split("/redefinir/")[1]
+
+
+def test_update_profile_name(app):
+    c = estudante(app)
+    assert c.put("/api/conta", json={"nome": "Ana Renomeada"}, headers=H).json["nome"] == "Ana Renomeada"
+    assert c.put("/api/conta", json={"nome": "x"}, headers=H).status_code == 400
+    assert app.test_client().put("/api/conta", json={"nome": "Alguém"}, headers=H).status_code == 401
+
+
+def test_export_my_data_has_only_own_records(app):
+    c = estudante(app)
+    r = c.get("/api/conta/meus-dados")
+    assert r.status_code == 200 and "attachment" in r.headers["Content-Disposition"]
+    d = r.json
+    assert d["conta"]["email"] == "estudante@demo.invalid" and len(d["acessos"]) > 0 and len(d["resultados"]) > 0
+    assert "password" not in str(d).lower() and "hash" not in str(d).lower()
+    assert app.test_client().get("/api/conta/meus-dados").status_code == 401
+
+
+def test_recovery_response_is_identical_for_unknown_email(app):
+    c = app.test_client()
+    a = c.post("/api/conta/recuperar", json={"email": "estudante@demo.invalid"}, headers=H)
+    b = c.post("/api/conta/recuperar", json={"email": "ninguem@demo.invalid"}, headers=H)
+    assert a.status_code == b.status_code == 200 and a.json == b.json
+
+
+def test_recovery_flow_through_institution_admin(app):
+    c = app.test_client()
+    c.post("/api/conta/recuperar", json={"email": "Estudante4@demo.invalid"}, headers=H)
+    c.post("/api/conta/recuperar", json={"email": "estudante4@demo.invalid"}, headers=H)  # repetido: um pedido só
+    a = admin(app)
+    pend = a.get("/api/gestao/recuperacoes").json
+    assert [p["email"] for p in pend] == ["estudante4@demo.invalid"]
+    link = a.post(f"/api/gestao/recuperacoes/{pend[0]['id']}/link", json={}, headers=H).json
+    token = token_from(link["caminho"])
+    assert a.get("/api/gestao/recuperacoes").json == []
+    assert c.post("/api/conta/redefinir", json={"token": token, "nova": "curta"}, headers=H).status_code == 400
+    assert c.post("/api/conta/redefinir", json={"token": token, "nova": PW}, headers=H).status_code == 200
+    assert c.post("/api/conta/entrar", json={"email": "estudante4@demo.invalid", "senha": PW}, headers=H).status_code == 200
+    # uso único
+    assert c.post("/api/conta/redefinir", json={"token": token, "nova": PW + "x"}, headers=H).status_code == 400
+    # o token nunca fica guardado em claro
+    import sqlite3
+    with sqlite3.connect(app.config["DB_PATH"]) as conn:
+        assert token not in str(conn.execute("SELECT * FROM password_resets").fetchall())
+
+
+def test_recovery_token_expires_and_garbage_is_rejected(app):
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        uid = conn.execute("SELECT id FROM users WHERE email='estudante5@demo.invalid'").fetchone()[0]
+        token = contas.issue_reset_token(conn, uid)
+        conn.execute("UPDATE password_resets SET expires_at = '2020-01-01T00:00:00Z'")
+        conn.commit()
+    c = app.test_client()
+    assert c.post("/api/conta/redefinir", json={"token": token, "nova": PW}, headers=H).status_code == 400
+    assert c.post("/api/conta/redefinir", json={"token": "lixo", "nova": PW}, headers=H).status_code == 400
+    assert c.post("/api/conta/redefinir", json={"nova": PW}, headers=H).status_code == 400
+
+
+def test_new_recovery_link_invalidates_previous_one(app):
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        uid = conn.execute("SELECT id FROM users WHERE email='estudante6@demo.invalid'").fetchone()[0]
+        t1 = contas.issue_reset_token(conn, uid)
+        t2 = contas.issue_reset_token(conn, uid)
+    c = app.test_client()
+    assert c.post("/api/conta/redefinir", json={"token": t1, "nova": PW}, headers=H).status_code == 400
+    assert c.post("/api/conta/redefinir", json={"token": t2, "nova": PW}, headers=H).status_code == 200
+
+
+def test_recovery_requests_are_scoped_to_institution(app):
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        conn.execute("INSERT INTO institutions (name, code, created_at) VALUES ('Outra', 'INST-OUTRA3', '2026-01-01T00:00:00Z')")
+        iid = conn.execute("SELECT id FROM institutions WHERE code='INST-OUTRA3'").fetchone()[0]
+        conn.execute("INSERT INTO users (name,email,password_hash,role,institution_id,created_at) VALUES ('Fora','fora2@x.br',?,'estudante',?,'2026-01-01T00:00:00Z')", (contas.hash_password(PW), iid))
+        conn.commit()
+    c = app.test_client()
+    c.post("/api/conta/recuperar", json={"email": "fora2@x.br"}, headers=H)
+    a = admin(app)
+    assert a.get("/api/gestao/recuperacoes").json == []
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        rid = conn.execute("SELECT id FROM password_resets").fetchone()[0]
+    assert a.post(f"/api/gestao/recuperacoes/{rid}/link", json={}, headers=H).status_code == 404
+    assert estudante(app).get("/api/gestao/recuperacoes").status_code == 403
+
+
+def test_recovery_by_email_when_smtp_configured(app, monkeypatch):
+    sent = []
+    monkeypatch.setenv("ANATOMILIBRAS_SMTP_HOST", "smtp.exemplo.br")
+    monkeypatch.setenv("ANATOMILIBRAS_SMTP_FROM", "nao-responda@exemplo.br")
+    monkeypatch.setenv("ANATOMILIBRAS_PUBLIC_URL", "https://anatomilibras.exemplo.br/")
+    monkeypatch.setattr(contas, "send_mail", lambda to, subject, body: sent.append((to, body)))
+    c = app.test_client()
+    r = c.post("/api/conta/recuperar", json={"email": "estudante7@demo.invalid"}, headers=H)
+    assert "enviamos" in r.json["mensagem"] and len(sent) == 1
+    to, body_ = sent[0]
+    assert to == "estudante7@demo.invalid" and "https://anatomilibras.exemplo.br/entrar.html#/redefinir/" in body_
+    token = body_.split("/redefinir/")[1].split()[0]
+    assert c.post("/api/conta/redefinir", json={"token": token, "nova": PW}, headers=H).status_code == 200
+    assert admin(app).get("/api/gestao/recuperacoes").json == []  # não vira pedido para o administrador
+
+
+def test_recovery_falls_back_to_admin_when_smtp_fails(app, monkeypatch):
+    monkeypatch.setenv("ANATOMILIBRAS_SMTP_HOST", "smtp.exemplo.br")
+    monkeypatch.setenv("ANATOMILIBRAS_SMTP_FROM", "nao-responda@exemplo.br")
+    monkeypatch.setenv("ANATOMILIBRAS_PUBLIC_URL", "https://anatomilibras.exemplo.br")
+
+    def boom(*a):
+        raise OSError("sem rede")
+    monkeypatch.setattr(contas, "send_mail", boom)
+    app.test_client().post("/api/conta/recuperar", json={"email": "estudante8@demo.invalid"}, headers=H)
+    assert [p["email"] for p in admin(app).get("/api/gestao/recuperacoes").json] == ["estudante8@demo.invalid"]
+
+
+def test_recovery_is_rate_limited(app):
+    c = app.test_client()
+    for _ in range(5):
+        assert c.post("/api/conta/recuperar", json={"email": "a@b.co"}, headers=H).status_code == 200
+    assert c.post("/api/conta/recuperar", json={"email": "a@b.co"}, headers=H).status_code == 429
+
+
+def test_manage_senha_command_issues_link(tmp_path, monkeypatch, capsys):
+    from backend import manage
+    monkeypatch.setenv("ANATOMILIBRAS_DB", str(tmp_path / "m.db"))
+    manage.main(["instituicao", "Universidade de Teste"])
+    monkeypatch.setenv("ANATOMILIBRAS_NOVA_SENHA", PW)
+    manage.main(["admin", "--instituicao", "1", "--nome", "Admin Teste", "--email", "adm@teste.br"])
+    capsys.readouterr()
+    manage.main(["senha", "--email", "adm@teste.br"])
+    token = token_from(capsys.readouterr().out.splitlines()[0])
+    c = create_app(str(tmp_path / "m.db")).test_client()
+    assert c.post("/api/conta/redefinir", json={"token": token, "nova": "outra-senha-forte"}, headers=H).status_code == 200
+    assert c.post("/api/conta/entrar", json={"email": "adm@teste.br", "senha": "outra-senha-forte"}, headers=H).status_code == 200

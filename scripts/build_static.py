@@ -48,10 +48,10 @@ def main():
     if out.exists():
         shutil.rmtree(out)
     (out / "static").mkdir(parents=True)
-    for sub in ("css", "js", "demo"):
+    for sub in ("css", "js", "demo", "fonts", "img"):
         shutil.copytree(ROOT / "backend" / "static" / sub, out / "static" / sub)
 
-    for page in ("index.html", "glossario.html", "admin.html", "entrar.html", "painel.html", "suporte.html"):
+    for page in ("index.html", "atlas.html", "glossario.html", "admin.html", "entrar.html", "painel.html", "suporte.html", "privacidade.html"):
         html = (ROOT / "backend" / "static" / page).read_text(encoding="utf-8")
         html = html.replace('<meta charset="utf-8">',
                             '<meta charset="utf-8">\n  <meta name="anatomilibras-modo" content="estatico">', 1)

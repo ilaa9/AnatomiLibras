@@ -1,7 +1,7 @@
 // Painéis do estudante, do professor e do administrador institucional (Sprint 5).
 // Em servidor: dados reais da conta conectada. Na versão estática: exemplos com dados FICTÍCIOS (?demo=perfil).
-import { $, el, ESTATICO, enviar, announce } from "./common.js?v=0.6.0";
-import { graficoLinha, graficoBarrasVertical, barras, tabela } from "./charts.js?v=0.6.0";
+import { $, el, ESTATICO, enviar, announce } from "./common.js?v=0.7.0";
+import { graficoLinha, graficoBarrasVertical, barras, tabela } from "./charts.js?v=0.7.0";
 
 const DEMO = ESTATICO ? (new URLSearchParams(location.search).get("demo") || "estudante") : null;
 const raiz = $("painel");
@@ -47,7 +47,7 @@ function viewEstudante(d) {
     ...d.atalhos.map((a) => el("li", {}, a.link ? el("a", { href: a.link, text: a.nome }) : el("span", { class: "ajuda", text: a.nome }))))));
   const comTermos = d.por_sistema.filter((s) => s.termos_total > 0);
   f.append(secao("h-prog", "Progresso no glossário por sistema",
-    barras(comTermos.map((s) => ({ nome: s.sistema, max: s.termos_total, valor: s.termos_vistos, texto: `${s.termos_vistos} de ${s.termos_total} termos` })))));
+    barras(comTermos.map((s) => ({ classe: `sis-${s.slug}`, nome: s.sistema, max: s.termos_total, valor: s.termos_vistos, texto: `${s.termos_vistos} de ${s.termos_total} termos` })))));
   const evo = secao("h-evo", "Evolução nas atividades");
   if (d.evolucao.length) {
     evo.append(graficoLinha({ titulo: "Desempenho por atividade", descricao: `${d.evolucao.length} resultados, do mais antigo ao mais recente, em porcentagem de acertos.`, valores: d.evolucao, unidade: "%" }));
@@ -100,7 +100,7 @@ function viewProfessor(d, aoMudarTurma, titulo = "Painel da turma") {
   }
   f.append(secao("h-mat", "Materiais disponíveis na plataforma",
     tabela("Conteúdos por sistema", ["Sistema", "Termos no glossário", "Estruturas no atlas"], d.materiais.map((m) => [m.sistema, m.termos, m.estruturas])),
-    el("p", {}, el("a", { href: "index.html", text: "Abrir o atlas 3D" }), " · ", el("a", { href: "glossario.html", text: "Abrir o glossário" }))));
+    el("p", {}, el("a", { href: "atlas.html", text: "Abrir o atlas 3D" }), " · ", el("a", { href: "glossario.html", text: "Abrir o glossário" }))));
   return f;
 }
 
@@ -125,7 +125,7 @@ function viewAdmin(d, ctx) {
   f.append(ind);
   // usuários
   const usu = secao("h-usu", "Usuários e permissões");
-  usu.append(ctx.areaUsuarios);
+  usu.append(ctx.areaUsuarios, ctx.areaUsuarios2);
   f.append(usu);
   // turmas
   const tur = secao("h-tur", "Instituição e turmas");
@@ -145,6 +145,24 @@ function ocultarSeDemo(node, motivo = "Na demonstração as ações estão desat
   node.querySelectorAll("button, input, select, textarea").forEach((x) => { x.disabled = true; });
   node.prepend(el("p", { class: "ajuda", text: motivo }));
   return node;
+}
+
+function montarRecuperacoes(pedidos, recarregar) {
+  const area = el("div", {}, el("h3", { text: "Pedidos de recuperação de senha" }));
+  if (!pedidos.length) { area.append(vazio("Nenhum pedido pendente.")); return area; }
+  const ul = el("ul", { class: "mensagens" });
+  for (const p of pedidos) {
+    const b = el("button", { type: "button", class: "mini", text: "Gerar link", "aria-label": `Gerar link de redefinição para ${p.nome}` });
+    b.addEventListener("click", async () => {
+      const r = await enviar(`api/gestao/recuperacoes/${p.id}/link`, {});
+      if (!r.ok) return status(r.erro, true);
+      const url = new URL(r.dados.caminho, location.href).href;
+      status(`Link para ${p.nome} (vale ${r.dados.validade_horas} h, uso único; entregue só a ela): ${url}`);
+    });
+    ul.append(el("li", { class: "mensagem" }, el("p", {}, el("strong", { text: p.nome }), ` — ${p.email}, pediu em ${dataHora(p.em)}`), b));
+  }
+  area.append(ul);
+  return area;
 }
 
 async function montarUsuarios(turmas, usuarios, recarregar) {
@@ -258,6 +276,16 @@ function areaConta(u) {
     status("Senha alterada.");
     if (u.trocar_senha) location.reload();
   });
+  const perfil = el("form", { class: "form", novalidate: true }, el("h3", { text: "Meus dados" }),
+    el("div", { class: "campo" }, el("label", { for: "pf-nome", text: "Nome" }), el("input", { id: "pf-nome", type: "text", value: u.nome, autocomplete: "name" })),
+    el("button", { class: "botao", type: "submit", text: "Salvar nome" }),
+    el("p", {}, el("a", { href: "api/conta/meus-dados", download: "meus-dados-anatomilibras.json", text: "Baixar uma cópia dos meus dados" }),
+      " · ", el("a", { href: "privacidade.html", text: "Aviso de privacidade" })));
+  perfil.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const r = await enviar("api/conta", { nome: $("pf-nome").value }, "PUT");
+    r.ok ? (status("Nome atualizado."), location.reload()) : status(r.erro, true);
+  });
   const del = el("form", { class: "form", novalidate: true }, el("h3", { text: "Excluir minha conta" }),
     el("p", { class: "ajuda", text: "Apaga a conta e todo o histórico de acessos e resultados. Não dá para desfazer." }),
     el("div", { class: "campo" }, el("label", { for: "ex-senha", text: "Confirme com sua senha" }), el("input", { id: "ex-senha", type: "password", autocomplete: "current-password" })),
@@ -268,7 +296,7 @@ function areaConta(u) {
     const r = await enviar("api/conta", { senha: $("ex-senha").value }, "DELETE");
     r.ok ? (location.href = "entrar.html") : status(r.erro, true);
   });
-  d.append(forma, del);
+  d.append(perfil, forma, del);
   return d;
 }
 
@@ -300,8 +328,9 @@ async function montar(perfil, u) {
         await abrir(null);
       } else {
         const d = await dados("painel-administrador", "api/painel/administrador");
-        const [usuarios, turmas, msgs] = await Promise.all([
-          dados("usuarios", "api/gestao/usuarios"), dados("turmas", "api/gestao/turmas"), dados("mensagens", "api/gestao/feedback")]);
+        const [usuarios, turmas, msgs, pedidos] = await Promise.all([
+          dados("usuarios", "api/gestao/usuarios"), dados("turmas", "api/gestao/turmas"), dados("mensagens", "api/gestao/feedback"),
+          DEMO ? Promise.resolve([]) : dados("recuperacoes", "api/gestao/recuperacoes")]);
         const professores = usuarios.filter((x) => x.perfil === "professor" && x.ativo);
         const areaDes = el("div", {});
         const abrirDes = async (turma) => {
@@ -309,7 +338,8 @@ async function montar(perfil, u) {
           areaDes.replaceChildren(viewProfessor(p, abrirDes, "Resumo da turma"));
         };
         const ctx = {
-          areaUsuarios: ocultarSeDemo(await montarUsuarios(turmas, usuarios, carregar)),
+          areaUsuarios: ocultarSeDemo((() => { const w = el("div", {}); w.append(montarRecuperacoes(pedidos, carregar)); return w; })()),
+          areaUsuarios2: ocultarSeDemo(await montarUsuarios(turmas, usuarios, carregar)),
           areaTurmas: ocultarSeDemo(await montarTurmas(turmas, professores, carregar)),
           areaMensagens: ocultarSeDemo(montarMensagens(msgs, carregar)), areaDesempenho: areaDes,
         };

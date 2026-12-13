@@ -5,24 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Entrar — AnatomiLibras</title>
   <meta name="description" content="Entre ou crie sua conta de estudante no AnatomiLibras.">
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="static/css/style.css">
+  <link rel="icon" href="static/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="static/css/style.css?v=0.7.0">
 </head>
 <body>
   <a class="skip" href="#principal">Pular para o conteúdo</a>
 
+  <!-- layout:topo -->
   <header class="topo">
-    <p class="marca">AnatomiLibras</p>
+    <a class="marca" href="index.html"><img src="static/img/logo.svg" alt="" width="40" height="40"><span>AnatomiLibras</span></a>
     <nav aria-label="Principal">
       <ul class="menu">
-        <li><a href="index.html">Atlas 3D</a></li>
+        <li><a href="index.html">Início</a></li>
+        <li><a href="atlas.html">Atlas 3D</a></li>
         <li><a href="glossario.html">Glossário</a></li>
         <li><a href="suporte.html">Suporte</a></li>
-        <li><a href="admin.html">Gestão do glossário</a></li>
-        <li><a href="entrar.html" id="nav-conta" aria-current="page">Entrar</a></li>
+        <li><a href="entrar.html" id="nav-conta" class="menu-conta" aria-current="page">Entrar</a></li>
       </ul>
     </nav>
   </header>
+  <!-- /layout:topo -->
 
   <main id="principal" tabindex="-1">
     <h1>Entrar no AnatomiLibras</h1>
@@ -37,7 +39,22 @@
         <div class="campo"><label for="e-email">E-mail</label><input id="e-email" type="email" autocomplete="username" required></div>
         <div class="campo"><label for="e-senha">Senha</label><input id="e-senha" type="password" autocomplete="current-password" required></div>
         <button class="botao" type="submit">Entrar</button>
-        <p class="ajuda">Esqueceu a senha? Peça uma senha temporária ao administrador da sua instituição (a recuperação por e-mail ainda não está disponível).</p>
+        <p class="ajuda"><button type="button" class="link-botao" id="abrir-recuperar">Esqueci minha senha</button></p>
+      </form>
+
+      <form id="form-recuperar" class="form" novalidate hidden>
+        <h2>Recuperar o acesso</h2>
+        <p class="ajuda">Informe o e-mail da conta. Você receberá as instruções por e-mail, ou o administrador da sua instituição entregará um link para criar a nova senha.</p>
+        <div class="campo"><label for="r-email">E-mail</label><input id="r-email" type="email" autocomplete="username" required></div>
+        <button class="botao" type="submit">Pedir recuperação</button>
+        <p><button type="button" class="link-botao" id="voltar-entrar">Voltar para entrar</button></p>
+        <p id="r-ok" class="ok" role="status" hidden></p>
+      </form>
+
+      <form id="form-redefinir" class="form" novalidate hidden>
+        <h2>Criar nova senha</h2>
+        <div class="campo"><label for="n-senha">Nova senha (mínimo de 8 caracteres)</label><input id="n-senha" type="password" autocomplete="new-password" minlength="8" required></div>
+        <button class="botao" type="submit">Salvar nova senha</button>
       </form>
 
       <form id="form-cadastro" class="form" novalidate hidden>
@@ -47,8 +64,8 @@
         <div class="campo"><label for="c-senha">Senha (mínimo de 8 caracteres)</label><input id="c-senha" type="password" autocomplete="new-password" minlength="8" required></div>
         <div class="campo"><label for="c-codigo">Código da turma ou da instituição</label><input id="c-codigo" type="text" autocomplete="off" placeholder="Ex.: TURMA-ABC234" required></div>
         <details class="privacidade">
-          <summary>Aviso de privacidade (LGPD)</summary>
-          <p>Guardamos seu nome, e-mail, a instituição e a turma, os termos e estruturas que você abre e os resultados das atividades. Esses dados servem só para o seu painel e para o acompanhamento pelo seu professor e pela sua instituição. Você pode excluir a conta, com todo o histórico, a qualquer momento no seu painel.</p>
+          <summary>Resumo do aviso de privacidade (LGPD)</summary>
+          <p>Guardamos seu nome, e-mail, a instituição e a turma, os termos e estruturas que você abre e os resultados das atividades. Esses dados servem só para o seu painel e para o acompanhamento pelo seu professor e pela sua instituição. Você pode excluir a conta, com todo o histórico, a qualquer momento no seu painel. <a href="privacidade.html">Ler o aviso completo</a>.</p>
         </details>
         <label class="repetir"><input id="c-aceite" type="checkbox"><span>Li e aceito o aviso de privacidade</span></label>
         <button class="botao" type="submit">Criar conta</button>
@@ -57,7 +74,27 @@
     </div>
   </main>
 
+  <!-- layout:rodape -->
+  <footer class="rodape">
+    <div class="rodape-grade">
+      <div>
+        <p class="rodape-marca">AnatomiLibras</p>
+        <p>Anatomia Humana e LIBRAS, com acessibilidade desde o início. Projeto em desenvolvimento: os sinais só aparecem depois de validados por pessoas surdas e especialistas.</p>
+      </div>
+      <nav aria-label="Rodapé">
+        <ul class="rodape-links">
+          <li><a href="privacidade.html">Privacidade (LGPD)</a></li>
+          <li><a href="suporte.html">Suporte e tutoriais</a></li>
+          <li><a href="admin.html">Gestão do glossário (equipe)</a></li>
+          <li><a href="https://github.com/ilaa9/AnatomiLibras" rel="noopener">Código no GitHub</a></li>
+        </ul>
+      </nav>
+      <p class="rodape-creditos">Modelos 3D esquemáticos próprios (CC0-1.0). Fontes Nunito e Fredoka, licença SIL OFL 1.1.</p>
+    </div>
+  </footer>
+  <!-- /layout:rodape -->
+
   <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
-  <script type="module" src="static/js/entrar.js?v=0.6.0"></script>
+  <script type="module" src="static/js/entrar.js?v=0.7.0"></script>
 </body>
 </html>

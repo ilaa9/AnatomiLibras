@@ -1,4 +1,4 @@
-import { $, ESTATICO, enviar } from "./common.js?v=0.6.0";
+import { $, ESTATICO, enviar } from "./common.js?v=0.7.0";
 
 if (ESTATICO) {
   const a = $("fb-estatico");

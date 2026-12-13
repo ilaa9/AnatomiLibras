@@ -41,12 +41,18 @@ python -m backend.manage admin --instituicao 1 --nome "Seu nome" --email voce@in
 ANATOMILIBRAS_SECRET='um-segredo-longo' ANATOMILIBRAS_HTTPS=1 python -m backend.app   # HTTPS=1 só atrás de HTTPS
 ```
 
+Recuperação de senha: defina `ANATOMILIBRAS_SMTP_HOST`, `ANATOMILIBRAS_SMTP_FROM` e `ANATOMILIBRAS_PUBLIC_URL` (opcionais `_SMTP_PORT`, `_SMTP_USER`, `_SMTP_PASSWORD`) para enviar o link por e-mail; sem isso, o administrador gera o link no painel ou você roda `python -m backend.manage senha --email pessoa@instituicao.br`.
+
 `python -m backend.manage demo` cria dados **fictícios** para testar os painéis localmente (nunca use em produção).
 
 Para gerar a versão estática (GitHub Pages): `python scripts/build_static.py` (saída em `site/`; publicada na branch `gh-pages`).
 
 O banco SQLite (`anatomilibras.db`) é criado e populado na primeira execução. Para outro caminho,
 defina `ANATOMILIBRAS_DB`.
+
+Documentação: `docs/arquitetura.md`, `docs/modelo-de-dados.md`, `docs/identidade-visual.md` e `docs/release-notes/`. Auditoria de contraste: `node scripts/auditar_contraste.mjs URL`.
+
+Fontes Nunito e Fredoka: SIL Open Font License 1.1 (`backend/static/fonts/`).
 
 ## Estrutura
 

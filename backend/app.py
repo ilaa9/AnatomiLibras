@@ -12,7 +12,7 @@ from . import db as dbm
 from . import contas, glossary
 
 CSP = (
-    "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; "
+    "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; font-src 'self'; "
     "script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 
@@ -77,6 +77,11 @@ def create_app(db_path=None):
     @app.get("/index.html")
     def index():
         return send_from_directory(app.static_folder, "index.html")
+
+    @app.get("/atlas.html")
+    @app.get("/privacidade.html")
+    def paginas_publicas():
+        return send_from_directory(app.static_folder, request.path.lstrip("/"))
 
     @app.get("/glossario.html")
     def glossario_page():

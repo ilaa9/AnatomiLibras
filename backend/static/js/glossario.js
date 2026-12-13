@@ -1,5 +1,5 @@
-import { makeAvatarPlayer } from "./avatar.js?v=0.6.0";
-import { $, el, api, announce, norm, renderSignBox, mediaUrl, registrar } from "./common.js?v=0.6.0";
+import { makeAvatarPlayer } from "./avatar.js?v=0.7.0";
+import { $, el, api, announce, norm, renderSignBox, mediaUrl, registrar } from "./common.js?v=0.7.0";
 
 const state = { terms: [], systems: [], q: "", system: "", lastOpened: null };
 
@@ -36,9 +36,9 @@ function renderList() {
     });
     const meta = el("p", { class: "meta" },
       el("span", { class: `selo ${t.sign_status}`, text: t.sign_label }),
-      document.createTextNode(` ${t.system.name}`));
+      el("span", { class: "chip-sistema", text: t.system.name }));
     if (t.variant_count) meta.append(document.createTextNode(` · ${t.variant_count} variação(ões) regional(is)`));
-    ul.append(el("li", {}, el("h2", { class: "termo-nome" }, link), meta, el("p", { class: "previa", text: t.definition })));
+    ul.append(el("li", { class: `sis-${t.system.slug}` }, el("h2", { class: "termo-nome" }, link), meta, el("p", { class: "previa", text: t.definition })));
   }
   $("contagem").textContent = items.length === state.terms.length && !state.q && !state.system
     ? `${items.length} termos.`
@@ -68,7 +68,8 @@ async function showTerm(slug) {
   }
   document.title = `${t.name} — Glossário em LIBRAS — AnatomiLibras`;
   const title = el("h1", { tabindex: "-1", text: t.name });
-  box.replaceChildren(title, el("p", { class: "sistema-nome", text: t.system.name }));
+  box.className = `sis-${t.system.slug} sis-card`;
+  box.replaceChildren(title, el("p", { class: "sistema-nome" }, el("span", { class: "chip-sistema", text: t.system.name })));
 
   // 1) o sinal em LIBRAS, em destaque
   box.append(section("Sinal em LIBRAS", renderSignBox(t.sign, t.name)));
@@ -103,7 +104,7 @@ async function showTerm(slug) {
   if (t.structures.length) {
     const ul = el("ul", { class: "links" });
     for (const s of t.structures) {
-      ul.append(el("li", {}, el("a", { href: `index.html#/atlas/${s.system.slug}/${s.slug}`, text: `${s.name} no atlas 3D` })));
+      ul.append(el("li", {}, el("a", { href: `atlas.html#/atlas/${s.system.slug}/${s.slug}`, text: `${s.name} no atlas 3D` })));
     }
     box.append(section("No atlas 3D", ul));
   }

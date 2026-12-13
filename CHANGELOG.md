@@ -2,6 +2,9 @@
 
 Cada sprint tem release notes completas em `docs/release-notes/`.
 
+## v0.7.0 — Sprint 1 (estrutura, autenticação e identidade visual)
+- Fontes arredondadas e cores vivas por sistema; página inicial, rodapé e privacidade; atlas em `atlas.html`; recuperação de senha, edição de perfil e exportação de dados. Ver `docs/release-notes/sprint-1.md`.
+
 ## v0.6.0 — Sprint 5 (painéis e gestão institucional)
 - Painéis do estudante, do professor e do administrador; contas, turmas, indicadores, feedback e suporte; dados fictícios de demonstração online. Ver `docs/release-notes/sprint-5.md`.
 

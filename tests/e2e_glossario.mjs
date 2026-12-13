@@ -86,7 +86,7 @@ await page.getByRole("link", { name: "Fêmur", exact: true }).click();
 await page.waitForSelector("#termo h1");
 await page.getByRole("link", { name: "Fêmur direito no atlas 3D" }).click();
 await page.waitForFunction(() => document.querySelector("#detalhe h3")?.textContent === "Fêmur direito");
-check("link do glossário abre a estrutura no atlas", page.url().includes("index.html#/atlas/esqueletico/femur-direito"));
+check("link do glossário abre a estrutura no atlas", page.url().includes("atlas.html#/atlas/esqueletico/femur-direito"));
 await page.getByRole("link", { name: "Abrir a página do termo no glossário" }).click();
 await page.waitForSelector("#termo h1");
 check("atlas liga de volta à página do termo", (await page.locator("#termo h1").innerText()) === "Fêmur");
