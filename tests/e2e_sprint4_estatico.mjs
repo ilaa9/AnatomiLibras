@@ -24,7 +24,8 @@ await p.goto(U+"/quizzes.html#/quiz/esqueleto-axial-quiz"); await p.waitForSelec
 t("static: pergunta avisa situação da LIBRAS",(await p.locator(".aviso-libras").count())===6);
 await p.goto(U+"/quizzes.html#/quiz/sinais-termos-musculos"); await p.waitForSelector(".assoc-opcoes");
 t("static: associação sinal e imagem",(await p.locator(".assoc-opcao img").count())>=4 && (await p.locator(".assoc-opcao video").count())>=4);
-for(let i=0;i<6;i++) await p.locator("fieldset").nth(i).locator("input").first().check();
+t("static: avatar 3D e modelo 3D nas perguntas",(await p.locator(".assoc-avatar canvas").count())>=4 && (await p.locator(".assoc-3d canvas").count())>=4);
+for(let i=0;i<9;i++) await p.locator("fieldset").nth(i).locator("input[type=radio]").first().check();
 await p.click('button[type="submit"]'); await p.waitForSelector(".correcao");
 t("static: correção da associação mostra o termo",/\([A-Za-zÀ-ú -]+\)/.test(await p.locator(".correcao").innerText()));
 await p.goto(U+"/conteudo.html"); await p.waitForSelector("#sem-acesso:not([hidden])"); t("static: gestão explica limitação",true);

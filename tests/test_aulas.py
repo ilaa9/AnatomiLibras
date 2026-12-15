@@ -73,7 +73,7 @@ def test_seed_has_six_lessons_and_quizzes_without_invented_signs(app):
         assert l["libras"]["status"] == "sem_video" and l["libras"]["video_url"] is None  # nenhum sinal inventado
         assert l["has_captions"] and l["quiz"] and l["chapters"] >= 4
     quizzes = anonimo(app).get("/api/quizzes").json
-    assert len(quizzes) == 9 and all(q["question_count"] == 6 for q in quizzes)  # 6 das aulas + 3 de sinal e imagem
+    assert len(quizzes) == 9 and all(q["question_count"] == (9 if q["slug"].startswith("sinais-") else 6) for q in quizzes)  # 6 das aulas + 3 de sinal, termo e 3D
 
 
 def test_seed_questions_are_well_formed(app):
@@ -86,7 +86,7 @@ def test_seed_questions_are_well_formed(app):
                 assert 1 <= right < len(opts)
             else:
                 assert right == 1
-        assert conn.execute("SELECT COUNT(*) FROM questions").fetchone()[0] == 54
+        assert conn.execute("SELECT COUNT(*) FROM questions").fetchone()[0] == 63
         assert conn.execute("SELECT COUNT(*) FROM questions WHERE term_id IS NULL").fetchone()[0] < 10
 
 
@@ -574,7 +574,7 @@ def test_sign_term_3d_quizzes_are_seeded_with_all_six_modes_and_do_not_leak(app)
     assert "sinais-imagens-esqueleto" not in quizzes   # versão anterior substituída
     q = anonimo(app).get("/api/quizzes/sinais-termos-esqueleto").json
     by = {x["media_mode"]: x for x in q["questions"]}
-    assert set(by) == {"sinal_termo", "termo_sinal", "modelo_termo", "modelo_sinal", "sinal_imagem", "imagem_sinal"}
+    assert set(by) == {"sinal_termo", "termo_sinal", "modelo_termo", "modelo_sinal", "sinal_imagem", "imagem_sinal", "avatar_termo", "avatar_modelo", "modelo_avatar"}
     assert all(len(x["options"]) == 4 for x in q["questions"])
     # sinal -> termo: enunciado em vídeo, alternativas em texto
     assert by["sinal_termo"]["prompt_media"]["type"] == "video" and by["sinal_termo"]["prompt_media"]["url"].endswith("/midia")
@@ -591,6 +591,35 @@ def test_sign_term_3d_quizzes_are_seeded_with_all_six_modes_and_do_not_leak(app)
             assert "correct" not in str(x)
     for x in (by["sinal_imagem"], by["imagem_sinal"], by["termo_sinal"], by["modelo_sinal"]):
         assert all(o["text"].startswith("Opção ") for o in x["options"])
+
+
+def test_avatar_questions_correlate_the_generic_animation_with_the_3d_models(app):
+    c = anonimo(app)
+    q = c.get("/api/quizzes/sinais-termos-esqueleto").json["questions"]
+    by = {x["media_mode"]: x for x in q}
+    # avatar -> termo: o enunciado é a animação do avatar; alternativas em texto
+    a = by["avatar_termo"]
+    assert a["prompt_media"]["type"] == "avatar" and a["prompt_media"]["url"].endswith("/avatar") and all(o["media"] is None for o in a["options"])
+    r = c.get("/" + a["prompt_media"]["url"])
+    anim = r.json
+    assert r.headers["Cache-Control"] == "no-store" and anim["nao_e_sinal"] is True and "NÃO é um sinal em LIBRAS" in anim["aviso"]
+    assert len(anim["quadros"]) >= 5 and set(anim["canais"]) <= set(anim["quadros"][1])
+    assert "Crânio" not in r.get_data(as_text=True)
+    # avatar -> modelo 3D: cada alternativa é um modelo 3D com outra estrutura destacada
+    m = by["avatar_modelo"]
+    assert all(o["media"]["type"] == "modelo" and o["media"]["url"].endswith("/modelo") for o in m["options"])
+    targets = {c.get("/" + o["media"]["url"]).json["target"] for o in m["options"]}
+    assert len(targets) == 4   # cada opção destaca uma estrutura diferente
+    # modelo 3D -> avatar: cada alternativa é uma animação diferente
+    v = by["modelo_avatar"]
+    assert all(o["media"]["type"] == "avatar" for o in v["options"])
+    anims = {str(c.get("/" + o["media"]["url"]).json["quadros"][2]) for o in v["options"]}
+    assert len(anims) >= 3   # termos diferentes levam a poses diferentes
+    # a pose depende do termo: cabeça e coxa não são iguais
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        ids = {r["slug"]: r["id"] for r in conn.execute("SELECT id, slug FROM terms")}
+        assert aulas._avatar_anim(conn, ids["cranio"])["quadros"][2] != aulas._avatar_anim(conn, ids["femur"])["quadros"][2]
+    assert c.get("/" + a["prompt_media"]["url"].replace("/avatar", "/modelo")).status_code == 404   # só o tipo certo da pergunta
 
 
 def test_3d_model_endpoint_is_anonymous_and_highlights_a_structure(app):

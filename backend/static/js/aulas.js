@@ -1,5 +1,5 @@
 // Videoaulas (Sprint 4): lista, player com legendas e capítulos, janela de LIBRAS e progresso.
-import { $, el, api, announce, norm, mediaUrl, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.3";
+import { $, el, api, announce, norm, mediaUrl, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.4";
 
 const state = { lessons: [], systems: [], q: "", system: "", level: "", lastOpened: null, user: null };
 

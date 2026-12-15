@@ -68,3 +68,17 @@ Os vídeos das aulas são **clipes de demonstração gerados** (≈ 300 KB no to
 4. Não testado com leitores de tela reais nem com navegadores diferentes do Chrome; fica para a Sprint 6.
 5. Teste de glossário e2e não foi repetido nesta sprint (nenhuma página do glossário foi alterada, só o menu).
 6. Pendentes: Sprint 6, decisão de stack (Flask/SQLite × React/Node/PostgreSQL), criação de tags/releases (bloqueada neste ambiente).
+
+## Avatar 3D × modelos 3D do atlas (v0.8.4)
+
+Os quizzes "Sinal, termo e 3D" passaram a ter **9 perguntas**, incluindo três que correlacionam a **animação 3D genérica do avatar** com os **modelos 3D do atlas**:
+
+- **Avatar → termo**: o avatar leva a mão direita até a região do corpo onde fica a estrutura; o estudante escolhe o termo.
+- **Avatar → modelo 3D**: o estudante vê o avatar indicar a região e escolhe, entre 4 modelos 3D, o que destaca a estrutura correspondente.
+- **Modelo 3D → avatar**: vê a estrutura destacada e escolhe, entre 4 animações do avatar, a que indica aquela região.
+
+Como funciona: para cada termo, o servidor calcula a pose do braço do avatar (mesma geometria do player, com busca numérica) que leva a mão ao centro da estrutura 3D do termo e gera a animação (`/api/quizzes/<slug>/perguntas/<id>/avatar` e `/opcoes/<id>/avatar|modelo`). As respostas são anônimas (opções "Opção N", sem nomes) e a versão estática traz os mesmos JSON.
+
+**Importante:** o movimento do avatar é uma **demonstração que indica uma região do corpo; NÃO é um sinal em LIBRAS** (avisado na tela). Os sinais reais continuam pendentes de gravação e validação por pessoas surdas.
+
+Testes: pytest 142; e2e servidor 46; e2e estático 13.

@@ -1,7 +1,7 @@
 // Painéis do estudante, do professor e do administrador institucional (Sprint 5).
 // Em servidor: dados reais da conta conectada. Na versão estática: exemplos com dados FICTÍCIOS (?demo=perfil).
-import { $, el, ESTATICO, enviar, announce } from "./common.js?v=0.8.3";
-import { graficoLinha, graficoBarrasVertical, barras, tabela } from "./charts.js?v=0.8.3";
+import { $, el, ESTATICO, enviar, announce } from "./common.js?v=0.8.4";
+import { graficoLinha, graficoBarrasVertical, barras, tabela } from "./charts.js?v=0.8.4";
 
 const DEMO = ESTATICO ? (new URLSearchParams(location.search).get("demo") || "estudante") : null;
 const raiz = $("painel");

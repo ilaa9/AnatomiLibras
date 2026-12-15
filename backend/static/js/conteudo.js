@@ -1,5 +1,5 @@
 // Gestão de videoaulas e quizzes por professores e administradores (Sprint 4).
-import { $, el, api, announce, quemSou, ESTATICO } from "./common.js?v=0.8.3";
+import { $, el, api, announce, quemSou, ESTATICO } from "./common.js?v=0.8.4";
 
 let usuario = null;
 let sistemas = [];
@@ -266,6 +266,8 @@ function formPergunta(q, p, raiz) {
     el("p", {}, botao("Adicionar opção", () => { lerOps(); if (ops.length < 8) ops.push({ texto: "", correta: false }); desenhar(); })));
   const tipo = escolha("p-tipo", [["unica", "Escolha uma resposta"], ["multipla", "Marque todas as corretas"], ["verdadeiro_falso", "Verdadeiro ou falso"],
     ["sinal_termo", "Sinal e termo: vê o sinal em LIBRAS, escolhe o termo"], ["termo_sinal", "Sinal e termo: lê o termo, escolhe o sinal em LIBRAS"],
+    ["avatar_termo", "Avatar 3D: vê o avatar indicar uma região, escolhe o termo"], ["avatar_modelo", "Avatar 3D: vê o avatar, escolhe o modelo 3D com a estrutura destacada"],
+    ["modelo_avatar", "Modelo 3D: vê a estrutura destacada, escolhe a animação do avatar"],
     ["modelo_termo", "Modelo 3D: vê a estrutura destacada, escolhe o termo"], ["modelo_sinal", "Modelo 3D: vê a estrutura destacada, escolhe o sinal em LIBRAS"],
     ["sinal_imagem", "Imagem: vê o sinal em LIBRAS, escolhe a imagem"], ["imagem_sinal", "Imagem: vê a imagem, escolhe o sinal em LIBRAS"]], p?.media_mode || p?.kind);
   const ehAssoc = () => !["unica", "multipla", "verdadeiro_falso"].includes(tipo.value);

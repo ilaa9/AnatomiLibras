@@ -10,7 +10,9 @@ Regras do produto:
 - Quizzes são corrigidos no servidor: as respostas certas só aparecem depois do envio. Visitantes podem praticar;
   só o resultado de estudantes conectados é guardado e alimenta os painéis.
 """
+import functools
 import json
+import math
 import os
 import random
 import uuid
@@ -49,6 +51,9 @@ MEDIA_MODES = {
     "modelo_sinal": ("modelo", "sinal", "Observe a estrutura destacada no modelo 3D e escolha o sinal em LIBRAS"),
     "sinal_imagem": ("sinal", "imagem", "Veja o sinal em LIBRAS e escolha a imagem"),
     "imagem_sinal": ("imagem", "sinal", "Veja a imagem e escolha o sinal em LIBRAS"),
+    "avatar_termo": ("avatar", "termo", "Veja o avatar 3D indicar uma região do corpo e escolha o termo"),
+    "avatar_modelo": ("avatar", "modelo", "Veja o avatar 3D indicar uma região do corpo e escolha o modelo 3D com a estrutura destacada"),
+    "modelo_avatar": ("modelo", "avatar", "Observe a estrutura destacada no modelo 3D e escolha a animação do avatar que indica essa região"),
 }
 KINDS = {"unica": "Escolha uma resposta", "multipla": "Marque todas as corretas", "verdadeiro_falso": "Verdadeiro ou falso"}
 MAX_VTT = 512 * 1024
@@ -279,6 +284,66 @@ def _term_image(conn, term_id):
     return {"url": t["image_url"], "alt": t["image_alt"]} if t and t["image_url"] else None
 
 
+def _centroid(geometry):
+    pts = []
+    for g in geometry:
+        if g["type"] == "ellipsoid":
+            pts.append(g["c"])
+        else:
+            pts.extend(g.get("pts") or [])
+    n = max(1, len(pts))
+    return [sum(p[i] for p in pts) / n for i in range(3)]
+
+
+def _tip(flex, abd, cot):
+    """Ponta da mão do avatar (mesma geometria de avatar.js, braço direito)."""
+    rad, sign = math.radians, -1
+    fl, ab, ce = rad(flex), rad(abd), rad(-cot)
+    down = (0.0, -math.cos(fl), math.sin(fl))
+    u = (sign * math.sin(ab), down[1] * math.cos(ab), down[2] * math.cos(ab))
+    ln = math.sqrt(sum(c * c for c in u)) or 1
+    u = tuple(c / ln for c in u)
+    shoulder = (sign * 0.2, 1.4, 0.0)
+    elbow = tuple(shoulder[i] + u[i] * 0.28 for i in range(3))
+    v = (u[0], u[1] * math.cos(ce) - u[2] * math.sin(ce), u[1] * math.sin(ce) + u[2] * math.cos(ce))
+    ln = math.sqrt(sum(c * c for c in v)) or 1
+    v = tuple(c / ln for c in v)
+    wrist = tuple(elbow[i] + v[i] * 0.26 for i in range(3))
+    return tuple(wrist[i] + v[i] * 0.17 for i in range(3))
+
+
+@functools.lru_cache(maxsize=512)
+def _reach(target):
+    """Pose do braço que leva a mão à região do corpo (busca em grade). Se não alcança, o braço aponta na direção dela."""
+    best, best_d = (4, 8, 8), 1e9
+    for flex in range(-20, 171, 5):
+        for abd in range(-70, 121, 5):
+            for cot in range(0, 141, 10):
+                tip = _tip(flex, abd, cot)
+                d = sum((tip[i] - target[i]) ** 2 for i in range(3))
+                if d < best_d:
+                    best, best_d = (flex, abd, cot), d
+    return best
+
+
+def _avatar_anim(conn, term_id):
+    """Animação 3D de DEMONSTRAÇÃO ligada ao termo: o avatar leva a mão até a região do corpo da estrutura dele.
+    Não é um sinal em LIBRAS; usa o mesmo formato em que os sinais reais entrarão depois de validados."""
+    st = _term_structure(conn, term_id)
+    g = json.loads(conn.execute("SELECT geometry FROM structures WHERE id = ?", (st["id"],)).fetchone()[0])
+    cx, cy, cz = _centroid(g)
+    flex, abd, cot = _reach((round(cx, 3), round(cy, 3), round(max(cz, 0.0) + 0.09, 3)))
+    rest = {"flex": 4, "abd": 8, "cot": 8, "giro": 0, "curl": 0.5}
+    at = lambda t, **kw: {"t": t, **{**rest, "flex": flex, "abd": abd, "cot": cot, "curl": 0.1, **kw}}  # noqa: E731
+    return {
+        "titulo": "Animação 3D de demonstração", "nao_e_sinal": True, "licenca": "CC0-1.0", "autor": "Equipe AnatomiLibras",
+        "aviso": "Movimento de demonstração que indica uma região do corpo. NÃO é um sinal em LIBRAS.",
+        "descricao": "O avatar levanta o braço direito e leva a mão até uma região do corpo.",
+        "canais": ["flex", "abd", "cot", "giro", "curl"], "unidades": "graus; curl de 0 (mão aberta) a 1 (mão fechada)",
+        "quadros": [{"t": 0.0, **rest}, at(1.2), at(2.0, flex=flex + 5), at(2.8), at(3.6), {"t": 4.8, **rest}],
+    }
+
+
 def _term_structure(conn, term_id):
     return conn.execute("SELECT id, slug, system_id FROM structures WHERE term_id = ? ORDER BY position LIMIT 1", (term_id,)).fetchone() if term_id else None
 
@@ -297,6 +362,8 @@ def _media_of(conn, term_id, kind):
         return {"type": "video", "url": s["video_url"], "label": s["label"], "status": s["status"]} if s else None
     if kind == "modelo":
         return {"type": "modelo", "url": None, "label": "Modelo 3D com a estrutura destacada"} if _term_structure(conn, term_id) else None
+    if kind == "avatar":
+        return {"type": "avatar", "url": None, "label": "Animação 3D do avatar (demonstração)"} if _term_structure(conn, term_id) else None
     if kind == "termo":
         t = conn.execute("SELECT name_pt FROM terms WHERE id = ?", (term_id,)).fetchone()
         return {"type": "texto", "url": None, "label": t["name_pt"]} if t else None
@@ -338,8 +405,8 @@ def quiz_detail(conn, slug, u, with_answers=False, drafts=False):
             first, other, label = MEDIA_MODES[q["media_mode"]]
             base = f"api/quizzes/{row['slug']}/perguntas/{q['id']}"
             pm = _media_of(conn, q["term_id"], first)
-            if pm and first == "modelo":
-                pm["url"] = f"{base}/modelo"
+            if pm and first in ("modelo", "avatar"):
+                pm["url"] = f"{base}/{first}"
             elif pm and first in ("sinal", "imagem") and not with_answers:
                 pm["url"] = f"{base}/midia"
             item["media_mode"] = q["media_mode"]
@@ -351,7 +418,9 @@ def quiz_detail(conn, slug, u, with_answers=False, drafts=False):
                     opts_out.append({"id": o["id"], "text": o["text"], "media": None})
                     continue
                 m = _media_of(conn, o["term_id"], other)
-                if m and not with_answers:
+                if m and other in ("modelo", "avatar"):
+                    m["url"] = f"{base}/opcoes/{o['id']}/{other}"
+                elif m and not with_answers:
                     m["url"] = f"{base}/opcoes/{o['id']}/midia"
                 if m and m["type"] == "imagem":
                     m["label"] = f"Imagem da opção {n}"
@@ -447,17 +516,36 @@ def question_media(slug, qid):
     return _send_media(m["url"])
 
 
-@bp.get("/api/quizzes/<slug>/perguntas/<int:qid>/modelo")
-def question_model(slug, qid):
-    """Modelo 3D (anonimizado) das perguntas em que a estrutura aparece destacada."""
+def _json_media(kind, conn, term_id):
+    if term_id is None or _term_structure(conn, term_id) is None:
+        fail("Mídia 3D não encontrada.", 404)
+    resp = jsonify(_anon_model(conn, term_id) if kind == "modelo" else _avatar_anim(conn, term_id))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp.get("/api/quizzes/<slug>/perguntas/<int:qid>/<any(modelo,avatar):kind>")
+def question_3d(slug, qid, kind):
+    """Modelo 3D anonimizado ou animação do avatar do enunciado (a estrutura destacada / a região indicada)."""
     conn, u = get_db(), contas.current_user()
     row = _quiz_row(conn, slug, u)
     q = conn.execute("SELECT * FROM questions WHERE id = ? AND quiz_id = ? AND media_mode != 'texto'", (qid, row["id"])).fetchone()
-    if q is None or MEDIA_MODES[q["media_mode"]][0] != "modelo" or _term_structure(conn, q["term_id"]) is None:
-        fail("Modelo 3D não encontrado.", 404)
-    resp = jsonify(_anon_model(conn, q["term_id"]))
-    resp.headers["Cache-Control"] = "no-store"
-    return resp
+    if q is None or MEDIA_MODES[q["media_mode"]][0] != kind:
+        fail("Mídia 3D não encontrada.", 404)
+    return _json_media(kind, conn, q["term_id"])
+
+
+@bp.get("/api/quizzes/<slug>/perguntas/<int:qid>/opcoes/<int:oid>/<any(modelo,avatar):kind>")
+def option_3d(slug, qid, oid, kind):
+    conn, u = get_db(), contas.current_user()
+    row = _quiz_row(conn, slug, u)
+    q = conn.execute("SELECT * FROM questions WHERE id = ? AND quiz_id = ? AND media_mode != 'texto'", (qid, row["id"])).fetchone()
+    if q is None or MEDIA_MODES[q["media_mode"]][1] != kind:
+        fail("Mídia 3D não encontrada.", 404)
+    o = conn.execute("SELECT term_id FROM options WHERE id = ? AND question_id = ?", (oid, qid)).fetchone()
+    if o is None:
+        fail("Mídia 3D não encontrada.", 404)
+    return _json_media(kind, conn, o["term_id"])
 
 
 @bp.get("/api/quizzes/<slug>/perguntas/<int:qid>/opcoes/<int:oid>/midia")
@@ -1155,12 +1243,15 @@ def seed_aulas(conn):
 
 
 # Quizzes sobre o sinal e o termo, em vídeo e em 3D (um por sistema). Vídeos de DEMONSTRAÇÃO: não são sinais em LIBRAS.
-SINAIS_ORDEM = ["sinal_termo", "termo_sinal", "modelo_termo", "modelo_sinal", "sinal_imagem", "imagem_sinal"]
+SINAIS_ORDEM = ["sinal_termo", "termo_sinal", "avatar_termo", "avatar_modelo", "modelo_avatar", "modelo_termo", "modelo_sinal", "sinal_imagem", "imagem_sinal"]
 SINAIS_ENUNCIADOS = {
     "sinal_termo": "Veja o sinal em LIBRAS. Qual é o termo?",
     "termo_sinal": "Qual sinal em LIBRAS representa o termo “{nome}”?",
     "modelo_termo": "Observe a estrutura destacada no modelo 3D. Qual é o termo?",
     "modelo_sinal": "Observe a estrutura destacada no modelo 3D. Qual sinal em LIBRAS representa esse termo?",
+    "avatar_termo": "Veja o avatar 3D indicar uma região do corpo. Qual é o termo?",
+    "avatar_modelo": "Veja o avatar 3D indicar uma região do corpo. Qual modelo 3D mostra essa estrutura destacada?",
+    "modelo_avatar": "Observe a estrutura destacada no modelo 3D. Qual animação do avatar indica essa região?",
     "sinal_imagem": "Veja o sinal em LIBRAS. Qual imagem representa o mesmo termo?",
     "imagem_sinal": "Veja a imagem. Qual sinal em LIBRAS representa o mesmo termo?",
 }
@@ -1223,6 +1314,12 @@ def export_static(conn):
     for r in rows:
         out[f"api/quizzes/{r['slug']}"] = quiz_detail(conn, r["slug"], None, with_answers=True)
         for q in conn.execute("SELECT id, term_id, media_mode FROM questions WHERE quiz_id = ? AND media_mode != 'texto'", (r["id"],)):
-            if MEDIA_MODES[q["media_mode"]][0] == "modelo":
-                out[f"api/quizzes/{r['slug']}/perguntas/{q['id']}/modelo"] = _anon_model(conn, q["term_id"])
+            first, other, _ = MEDIA_MODES[q["media_mode"]]
+            base = f"api/quizzes/{r['slug']}/perguntas/{q['id']}"
+            make = lambda kind, tid: _anon_model(conn, tid) if kind == "modelo" else _avatar_anim(conn, tid)  # noqa: E731
+            if first in ("modelo", "avatar"):
+                out[f"{base}/{first}"] = make(first, q["term_id"])
+            if other in ("modelo", "avatar"):
+                for o in conn.execute("SELECT id, term_id FROM options WHERE question_id = ?", (q["id"],)):
+                    out[f"{base}/opcoes/{o['id']}/{other}"] = make(other, o["term_id"])
     return out

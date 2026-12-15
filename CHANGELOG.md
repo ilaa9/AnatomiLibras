@@ -2,6 +2,9 @@
 
 Cada sprint tem release notes completas em `docs/release-notes/`.
 
+## v0.8.4
+- Quizzes de sinal, termo e 3D: perguntas que correlacionam a animação 3D do avatar com os modelos 3D do atlas (avatar→termo, avatar→modelo, modelo→avatar). Movimento de demonstração, não é sinal em LIBRAS.
+
 ## v0.8.0 — Sprint 4 (videoaulas e quizzes)
 - Videoaulas com capítulos, legendas, transcrição, velocidade e janela de LIBRAS (só preenchida com gravação enviada; validação só pelo administrador); quizzes corrigidos no servidor, com perguntas de sinal, termo, imagem e modelo 3D, pergunta em LIBRAS, sinal do termo na correção e pergunta de reconhecer o sinal com explicações e link para o glossário; gestão de aulas e quizzes por professores; progresso e desempenho nos painéis. Ver `docs/release-notes/sprint-4.md`.
 
