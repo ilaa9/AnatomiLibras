@@ -1,4 +1,4 @@
-import { $, ESTATICO, enviar, quemSou } from "./common.js?v=0.8.3";
+import { $, ESTATICO, enviar, quemSou } from "./common.js?v=0.8.4";
 
 function erro(msg) {
   const e = $("erro");

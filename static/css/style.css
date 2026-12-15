@@ -544,3 +544,6 @@ a:hover { color: var(--primaria-escura); }
 .assoc-3d-botoes { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
 .assoc-enunciado:has(.assoc-3d) { max-width: 30rem; }
 .assoc-texto { display: flex; align-items: center; }
+.assoc-opcao .assoc-3d canvas { height: 11rem; min-height: 9rem; }
+.assoc-avatar .avatar-canvas { max-height: 15rem; }
+.assoc-opcao .assoc-avatar .velocidade { font-size: .9rem; }

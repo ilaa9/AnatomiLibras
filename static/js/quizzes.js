@@ -1,6 +1,7 @@
 // Quizzes (Sprint 4): lista, resolução com correção no servidor, explicações e histórico.
-import { AtlasViewer } from "./viewer.js?v=0.8.3";
-import { $, el, api, announce, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.3";
+import { AtlasViewer } from "./viewer.js?v=0.8.4";
+import { makeAvatarPlayer } from "./avatar.js?v=0.8.4";
+import { $, el, api, announce, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.4";
 
 const state = { quizzes: [], systems: [], system: "", lastOpened: null, user: null };
 
@@ -72,6 +73,7 @@ function modelo3d(m, rotulo) {
 function midia(m, rotulo) {
   if (!m) return el("p", { class: "ajuda", text: "Mídia indisponível." });
   if (m.type === "modelo") return modelo3d(m, rotulo);
+  if (m.type === "avatar") return el("div", { class: "assoc-avatar" }, makeAvatarPlayer(ESTATICO ? `${m.url}.json` : m.url, `${rotulo}: avatar 3D indicando uma região do corpo (demonstração, não é um sinal em LIBRAS)`));
   if (m.type === "video") {
     const box = el("div", { class: "assoc-midia" }, el("video", { controls: true, preload: "metadata", playsinline: true, src: rel(m.url), "aria-label": rotulo }));
     if (m.status && m.status !== "validado") box.append(el("p", { class: "ajuda", text: m.label }));
