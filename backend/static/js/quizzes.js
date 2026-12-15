@@ -1,5 +1,5 @@
 // Quizzes (Sprint 4): lista, resolução com correção no servidor, explicações e histórico.
-import { $, el, api, announce, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.0";
+import { $, el, api, announce, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.1";
 
 const state = { quizzes: [], systems: [], system: "", lastOpened: null, user: null };
 

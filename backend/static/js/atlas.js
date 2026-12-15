@@ -1,6 +1,6 @@
-import { AtlasViewer } from "./viewer.js?v=0.8.0";
+import { AtlasViewer } from "./viewer.js?v=0.8.1";
 
-import { $, el, api, announce, norm, renderSignBox, registrar } from "./common.js?v=0.8.0";
+import { $, el, api, announce, norm, renderSignBox, registrar } from "./common.js?v=0.8.1";
 
 const state = { systems: [], system: null, atlas: null, selected: null, filter: "" };
 const viewer = new AtlasViewer($("canvas"), {
