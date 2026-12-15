@@ -469,3 +469,99 @@ def test_static_export_has_answers_only_for_platform_content(app):
     assert len(files["api/aulas"]) == 6 and all(not k.endswith("ossos-da-mao") for k in files)
     q = files["api/quizzes/esqueleto-axial-quiz"]["questions"][0]
     assert q["correct"] and q["explanation"]
+
+
+# ------------------------------------------------------------ LIBRAS nos quizzes
+def _quiz_with_question(app, **kw):
+    p = professor(app)
+    slug = p.post("/api/conteudo/quizzes", json=QUIZ, headers=H).json["slug"]
+    r = p.post(f"/api/conteudo/quizzes/{slug}/perguntas", json=question(**kw), headers=H)
+    assert r.status_code == 201, r.json
+    return p, slug, r.json["questions"][0]["id"]
+
+
+def _upload_q(c, slug, qid, **form):
+    return c.post(f"/api/conteudo/quizzes/{slug}/perguntas/{qid}/libras", headers=H, content_type="multipart/form-data",
+                  data={"file": (io.BytesIO(MP4), "p.mp4"), **form})
+
+
+def test_every_question_exposes_libras_state_and_never_invents_signs(app):
+    q = estudante(app).get("/api/quizzes/esqueleto-axial-quiz").json
+    assert all(x["libras"]["status"] == "sem_video" and x["libras"]["video_url"] is None for x in q["questions"])
+    assert all("ainda não foi gravada em LIBRAS" in x["libras"]["label"] for x in q["questions"])
+
+
+def test_correction_shows_the_glossary_sign_of_the_term_with_its_status(app):
+    e = estudante(app)
+    quiz = e.get("/api/quizzes/esqueleto-axial-quiz").json
+    r = e.post("/api/quizzes/esqueleto-axial-quiz/responder", json={"respostas": {}}, headers=H).json
+    signs = [d["sign"] for d in r["questions"] if d["term"]]
+    assert signs and all(s["status"] == "demonstracao" and "não é um sinal em LIBRAS" in s["label"] for s in signs)
+    assert quiz["questions"]
+
+
+def test_professor_uploads_question_in_libras_as_provisional_and_only_admin_validates(app):
+    p, slug, qid = _quiz_with_question(app)
+    a = admin(app)
+    r = _upload_q(p, slug, qid)
+    lib = r.json["questions"][0]["libras"]
+    assert r.status_code == 200 and lib["status"] == "provisorio" and lib["video_url"].startswith("/media/")
+    assert _upload_q(p, slug, qid, estado="validado", validado_por="Maria", perfil_validador="ambos").status_code == 403
+    assert a.put(f"/api/conteudo/quizzes/{slug}/perguntas/{qid}/libras", json={"estado": "validado"}, headers=H).status_code == 400
+    r = a.put(f"/api/conteudo/quizzes/{slug}/perguntas/{qid}/libras",
+              json={"estado": "validado", "validado_por": "Maria Souza", "perfil_validador": "pessoa_surda"}, headers=H)
+    lib = r.json["questions"][0]["libras"]
+    assert lib["status"] == "validado" and lib["validated_by"] == "Maria Souza" and lib["validator_label"] == "pessoa surda"
+    assert not _upload_q(a, slug, qid, estado="validado").status_code == 200   # admin também precisa informar quem validou
+    path = os.path.join(app.config["UPLOAD_DIR"], lib["video_url"].split("/")[-1])
+    assert os.path.exists(path)
+    r = p.delete(f"/api/conteudo/quizzes/{slug}/perguntas/{qid}/libras", headers=H)
+    assert r.json["questions"][0]["libras"]["status"] == "sem_video" and not os.path.exists(path)
+    assert p.put(f"/api/conteudo/quizzes/{slug}/perguntas/{qid}/libras", json={"estado": "provisorio"}, headers=H).status_code == 409
+
+
+def test_question_libras_rejects_bad_files_and_outsiders(app):
+    p, slug, qid = _quiz_with_question(app)
+    bad = p.post(f"/api/conteudo/quizzes/{slug}/perguntas/{qid}/libras", headers=H, content_type="multipart/form-data",
+                 data={"file": (io.BytesIO(b"nao e video"), "p.mp4")})
+    assert bad.status_code == 415
+    other = login(app, "prof-b@demo.invalid")
+    assert _upload_q(other, slug, qid).status_code == 404
+    assert _upload_q(estudante(app), slug, qid).status_code == 403
+    assert _upload_q(anonimo(app), slug, qid).status_code in (401, 403)
+
+
+def test_deleting_question_or_quiz_removes_libras_media(app):
+    p, slug, qid = _quiz_with_question(app)
+    url = _upload_q(p, slug, qid).json["questions"][0]["libras"]["video_url"]
+    path = os.path.join(app.config["UPLOAD_DIR"], url.split("/")[-1])
+    assert os.path.exists(path)
+    p.delete(f"/api/conteudo/quizzes/{slug}", headers=H)
+    assert not os.path.exists(path)
+
+
+def _give_provisional_sign(app, term="femur"):
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        conn.execute("UPDATE terms SET sign_status = 'provisorio', video_url = '/static/demo/aorta.mp4' WHERE slug = ?", (term,))
+        conn.commit()
+
+
+def test_recognize_the_sign_question_needs_a_real_sign_and_hides_the_term(app):
+    p = professor(app)
+    slug = p.post("/api/conteudo/quizzes", json=QUIZ, headers=H).json["slug"]
+    add = lambda **kw: p.post(f"/api/conteudo/quizzes/{slug}/perguntas", json=question(mostrar_sinal=True, **kw), headers=H)  # noqa: E731
+    assert add().status_code == 422                       # o termo só tem vídeo de demonstração
+    assert add(termo=None).status_code == 422             # sem termo
+    _give_provisional_sign(app)
+    r = add(enunciado="Qual termo este sinal representa?")
+    assert r.status_code == 201 and r.json["questions"][0]["show_sign"] is True
+    qid = r.json["questions"][0]["id"]
+    p.put(f"/api/conteudo/quizzes/{slug}", json={**QUIZ, "publicado": True}, headers=H)
+    e = estudante(app)
+    pub = e.get(f"/api/quizzes/{slug}").json["questions"][0]
+    assert pub["sign_prompt"]["video_url"] == f"api/quizzes/{slug}/perguntas/{qid}/sinal"   # endereço não revela o termo
+    assert "femur" not in str(pub) and "aorta" not in str(pub)
+    v = e.get(f"/api/quizzes/{slug}/perguntas/{qid}/sinal")
+    assert v.status_code == 200 and v.headers["Cache-Control"] == "no-store"
+    assert anonimo(app).get(f"/api/quizzes/{slug}/perguntas/{qid}/sinal").status_code == 404   # quiz de outra instituição
+    assert e.get(f"/api/quizzes/{slug}/perguntas/999999/sinal").status_code == 404

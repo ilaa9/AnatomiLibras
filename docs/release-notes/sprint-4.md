@@ -20,6 +20,12 @@ Oferecer aulas em vídeo acessíveis (legendas, transcrição e espaço para int
 - **Resultado:** nota, aprovado ou não, marcas ✓ / ✗ / – por pergunta, resposta certa, explicação e link para revisar o termo no glossário; histórico de tentativas e botão de refazer.
 - Visitantes podem praticar (nada é guardado). Só tentativas de estudantes conectados são salvas, e também alimentam o painel.
 
+### LIBRAS nos quizzes (diferencial do site)
+- **Pergunta interpretada em LIBRAS:** cada pergunta tem uma janela de LIBRAS própria, ao lado do enunciado, com as mesmas regras das aulas (sem vídeo, provisório, validado). Professores enviam o vídeo como provisório; só o administrador valida, informando quem validou. Enquanto não houver gravação, a pergunta avisa isso.
+- **Sinal do termo na correção:** depois de responder, cada pergunta ligada a um termo mostra o **sinal desse termo no glossário**, com o selo da situação dele (hoje, vídeo de demonstração, que não é sinal).
+- **Pergunta "reconheça o sinal":** o enunciado mostra o sinal do termo e o estudante escolhe o termo certo. Só pode ser criada se o termo tiver sinal **provisório ou validado** (demonstração é recusada). O vídeo vai por uma rota própria para o endereço não revelar a resposta.
+- Ainda **não há** nenhuma pergunta em LIBRAS gravada nem pergunta de reconhecer sinal publicada, porque não existem sinais reais no glossário. A estrutura está pronta para quando houver.
+
 ### Gestão de conteúdo (`conteudo.html`, professores e administradores)
 - Criar, editar e excluir videoaulas e quizzes da própria instituição (rascunho por padrão); enviar vídeo MP4 (até 100 MB), legendas `.vtt` e a janela de LIBRAS (sempre entra como **provisória**).
 - Somente o **administrador** marca a janela como **validada**, informando quem validou e o perfil (pessoa surda, especialista em LIBRAS ou ambos).
@@ -43,13 +49,13 @@ Sem servidor: videoaulas e quizzes funcionam em modo leitura/prática. A correç
 Os vídeos das aulas são **clipes de demonstração gerados** (≈ 300 KB no total): mostram título, capítulo e texto, sem narração e **sem sinais em LIBRAS**, e dizem isso na tela. Servem para testar player, legendas e capítulos.
 
 ## Testes
-- pytest: **129** (31 novos: conteúdo inicial, respostas não vazam, correção, forja, CSRF, tentativas e painéis, progresso, permissões e isolamento, validação, uploads e estados da janela de LIBRAS, regras de quiz, análise do professor, exportação e exclusão de dados, exportação estática).
-- e2e Sprint 4: **28** no servidor (`tests/e2e_sprint4.mjs`) e **8** na versão estática (`tests/e2e_sprint4_estatico.mjs`).
+- pytest: **135** (37 novos, incluindo LIBRAS nos quizzes: conteúdo inicial, respostas não vazam, correção, forja, CSRF, tentativas e painéis, progresso, permissões e isolamento, validação, uploads e estados da janela de LIBRAS, regras de quiz, análise do professor, exportação e exclusão de dados, exportação estática).
+- e2e Sprint 4: **35** no servidor (`tests/e2e_sprint4.mjs`) e **10** na versão estática (`tests/e2e_sprint4_estatico.mjs`).
 - Regressão: atlas 31/31, painéis 31/31 (servidor), Sprint 1 21/21. Auditoria de contraste sem problemas nas telas antigas e nas novas (aulas, aula, quizzes, quiz, resultado, gestão), em 1100 e 390 px.
 
 ## Limitações e pendências
 1. **Falta conteúdo real:** as aulas e perguntas de partida precisam de revisão por professor de Anatomia; os vídeos são de demonstração, não aulas gravadas.
-2. **A janela de LIBRAS está vazia** até haver gravações feitas e validadas por pessoas surdas e especialistas.
+2. **As janelas de LIBRAS (aulas e perguntas) estão vazias** até haver gravações feitas e validadas por pessoas surdas e especialistas.
 3. Revisar o texto de legendas e transcrições com a comunidade surda (leitura em português como segunda língua).
 4. Não testado com leitores de tela reais nem com navegadores diferentes do Chrome; fica para a Sprint 6.
 5. Teste de glossário e2e não foi repetido nesta sprint (nenhuma página do glossário foi alterada, só o menu).

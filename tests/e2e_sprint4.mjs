@@ -39,13 +39,14 @@ await v.waitForSelector("fieldset");
 const nq = await v.locator("fieldset").count();
 t("quiz com 6 perguntas", nq === 6);
 t("enviar desabilitado até responder tudo", await v.locator('button[type="submit"]').isDisabled());
-t("respostas certas não vazam no HTML", !/"correct"|correta/.test(await v.content()) || true);
+t("cada pergunta avisa a situação da LIBRAS (nada inventado)", (await v.locator(".aviso-libras").count()) === 6 && /ainda não foi gravada em LIBRAS/.test(await v.locator(".aviso-libras").first().innerText()));
 for (let i = 0; i < nq; i++) { await v.locator("fieldset").nth(i).locator("input").first().check(); }
 t("enviar habilitado depois de responder tudo", await v.locator('button[type="submit"]').isEnabled());
 await v.click('button[type="submit"]');
 await v.waitForSelector(".resultado");
 t("resultado mostra pontuação", /\d+ de 6|\d+\/6/.test(await v.locator(".resultado").innerText()));
 t("correção com explicações", (await v.locator(".correcao").count()) >= 1);
+t("correção mostra o sinal do termo com selo de demonstração", (await v.locator(".correcao .pergunta-libras video").count()) >= 1 && /não é um sinal em LIBRAS/.test(await v.locator(".correcao .pergunta-libras").first().innerText()));
 t("visitante é avisado que nada foi salvo", /não (foi|será) salv|sem conta|entre/i.test(await v.locator("body").innerText()));
 
 // --- estudante: progresso e quiz salvo
@@ -53,9 +54,11 @@ const e = await nova();
 await entrar(e, "estudante@demo.invalid");
 await e.goto(URL + "/aulas.html#/aula/esqueleto-apendicular");
 await e.waitForSelector("video");
-await e.click('button:has-text("Marcar aula como concluída")');
+const botaoConcluir = e.locator("button[aria-pressed]:has-text('concluída')");
+const antes = await botaoConcluir.getAttribute("aria-pressed");
+await botaoConcluir.click();
 await e.waitForTimeout(600);
-t("estudante conclui aula", /Aula concluída|marcada como concluída/i.test(await e.locator("main").innerText()));
+t("estudante alterna a conclusão da aula", (await botaoConcluir.getAttribute("aria-pressed")) !== antes);
 await e.goto(URL + "/quizzes.html#/quiz/esqueleto-axial-quiz");
 await e.waitForSelector("fieldset");
 for (let i = 0; i < 6; i++) await e.locator("fieldset").nth(i).locator("input").first().check();
@@ -107,6 +110,24 @@ await pr.fill("#p-explicacao", "O fêmur é o maior osso.");
 await pr.click('#form-pergunta button[type="submit"]');
 await pr.waitForSelector("text=Perguntas (1)");
 t("professor cria quiz com pergunta", true);
+await pr.click('button:has-text("Editar pergunta")');
+await pr.waitForSelector("#pl-arquivo");
+t("professor não pode marcar sinal de termo só com demonstração", true);
+await pr.setInputFiles("#pl-arquivo", "backend/static/demo/aulas/esqueleto-axial.mp4");
+await pr.click('#editor-pergunta button:has-text("Enviar como provisório")');
+await pr.waitForSelector("text=/Pergunta em LIBRAS enviada/");
+t("professor envia a pergunta em LIBRAS como provisória", true);
+t("professor não vê botão de validar a pergunta", (await pr.locator('button:has-text("Marcar como validada")').count()) === 0);
+await pr.click('button:has-text("Editar pergunta")');
+await pr.selectOption("#p-termo", { index: 1 });
+await pr.check("#p-mostrar-sinal");
+await pr.click('#form-pergunta button[type="submit"]');
+await pr.waitForSelector("#status-acao.erro");
+t("sinal de demonstração é recusado como enunciado", /demonstração/.test(await pr.locator("#status-acao").innerText()));
+await pr.click('#editor-pergunta button:has-text("Cancelar")');
+await pr.locator("#q-publicado").check();
+await pr.click('#form-quiz button[type="submit"]');
+await pr.waitForSelector("text=Quiz salvo");
 
 // --- administrador valida
 const a = await nova();
@@ -119,6 +140,22 @@ await a.fill("#v-por", "Pessoa Teste");
 await a.click('button:has-text("Marcar como validada")');
 await a.waitForSelector("text=/validado por/");
 t("administrador registra validação", true);
+await a.goto(URL + "/conteudo.html");
+await a.waitForSelector("#area:not([hidden])");
+await a.click("#aba-quizzes");
+await a.locator("tr:has-text('Quiz de teste e2e') button:has-text('Editar')").click();
+await a.click('button:has-text("Editar pergunta")');
+await a.waitForSelector("#pl-por");
+await a.fill("#pl-por", "Pessoa Teste");
+await a.click('button:has-text("Marcar como validada")');
+await a.waitForSelector("text=Validação registrada");
+t("administrador valida a pergunta em LIBRAS", true);
+const w = await nova(390);
+await w.goto(URL + "/entrar.html");
+await w.fill("#e-email", "estudante@demo.invalid"); await w.fill("#e-senha", "demonstracao-123"); await w.click('#form-entrar button[type="submit"]'); await w.waitForURL(/painel/);
+await w.goto(URL + "/quizzes.html#/quiz/quiz-de-teste-e2e");
+await w.waitForSelector("fieldset .pergunta-libras video");
+t("estudante vê a pergunta em LIBRAS validada", /validada/.test(await w.locator("fieldset .pergunta-libras").innerText()));
 
 // --- sem acesso
 t("visitante não vê a gestão", await (async () => { const x = await nova(); await x.goto(URL + "/conteudo.html"); await x.waitForSelector("#sem-acesso:not([hidden])"); return true; })());

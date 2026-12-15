@@ -14,7 +14,7 @@ import json
 import os
 import uuid
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, send_from_directory
 
 from . import aulas_data, contas, glossary
 from .atlas_data import slugify
@@ -34,6 +34,11 @@ LIBRAS_LABELS = {
     "demonstracao": "Vídeo de demonstração (não é um sinal em LIBRAS)",
     "provisorio": "Janela de LIBRAS provisória, aguardando validação",
     "validado": "Janela de LIBRAS validada por pessoas surdas e especialistas",
+}
+QLIBRAS_LABELS = {
+    "sem_video": "Esta pergunta ainda não foi gravada em LIBRAS",
+    "provisorio": "Pergunta em LIBRAS provisória, aguardando validação",
+    "validado": "Pergunta em LIBRAS validada por pessoas surdas e especialistas",
 }
 KINDS = {"unica": "Escolha uma resposta", "multipla": "Marque todas as corretas", "verdadeiro_falso": "Verdadeiro ou falso"}
 MAX_VTT = 512 * 1024
@@ -249,6 +254,22 @@ def _questions(conn, quiz_id):
     return out
 
 
+def _term_sign(conn, term_id):
+    """Sinal do termo no glossário (com a situação dele), para mostrar na correção. None se não há vídeo."""
+    if not term_id:
+        return None
+    t = conn.execute("SELECT sign_status, video_url, validated_by, validator_profile, validated_at FROM terms WHERE id = ?", (term_id,)).fetchone()
+    if t is None or t["sign_status"] == "sem_video" or not t["video_url"]:
+        return None
+    return glossary.sign_payload(t)
+
+
+def _question_libras(q):
+    status = q["libras_status"]
+    return {"status": status, "label": QLIBRAS_LABELS[status], "video_url": q["libras_url"],
+            "validated_by": q["libras_validated_by"], "validator_label": glossary.PROFILE_LABELS.get(q["libras_validator_profile"])}
+
+
 def quiz_summary(conn, row, u):
     out = {
         "slug": row["slug"], "title": row["title"], "description": row["description"],
@@ -272,8 +293,15 @@ def quiz_detail(conn, slug, u, with_answers=False, drafts=False):
     out["questions"] = []
     for q, opts in _questions(conn, row["id"]):
         item = {"id": q["id"], "kind": q["kind"], "kind_label": KINDS[q["kind"]], "prompt": q["prompt"],
-                "options": [{"id": o["id"], "text": o["text"]} for o in opts]}
+                "options": [{"id": o["id"], "text": o["text"]} for o in opts], "libras": _question_libras(q)}
+        if q["show_sign"]:
+            sign = _term_sign(conn, q["term_id"])
+            if sign:  # nas rotas públicas o vídeo vem por uma rota própria, para a URL não revelar o termo
+                sign["video_url"] = sign["video_url"] if with_answers else f"api/quizzes/{row['slug']}/perguntas/{q['id']}/sinal"
+                item["sign_prompt"] = {"status": sign["status"], "label": sign["label"], "video_url": sign["video_url"]}
         if with_answers:
+            item["show_sign"] = bool(q["show_sign"])
+            item["term_sign"] = _term_sign(conn, q["term_id"])
             item["correct"] = [o["id"] for o in opts if o["is_correct"]]
             item["explanation"] = q["explanation"]
             item["term"] = {"slug": q["term_slug"], "name": q["term_name"]} if q["term_slug"] else None
@@ -307,6 +335,7 @@ def grade(conn, row, answers):
             "id": q["id"], "correct": ok, "blank": not chosen, "chosen": sorted(set(chosen)), "right": sorted(correct),
             "explanation": q["explanation"],
             "term": {"slug": q["term_slug"], "name": q["term_name"]} if q["term_slug"] else None,
+            "sign": _term_sign(conn, q["term_id"]),
         })
     return score, len(questions), detail
 
@@ -325,6 +354,24 @@ def api_quizzes():
 @bp.get("/api/quizzes/<slug>")
 def api_quiz(slug):
     return jsonify(quiz_detail(get_db(), slug, contas.current_user()))
+
+
+@bp.get("/api/quizzes/<slug>/perguntas/<int:qid>/sinal")
+def question_sign(slug, qid):
+    """Vídeo do sinal de uma pergunta "reconheça o sinal". Vai por esta rota para o endereço não revelar a resposta."""
+    conn, u = get_db(), contas.current_user()
+    row = _quiz_row(conn, slug, u)
+    q = conn.execute("SELECT * FROM questions WHERE id = ? AND quiz_id = ? AND show_sign = 1", (qid, row["id"])).fetchone()
+    sign = _term_sign(conn, q["term_id"]) if q else None
+    if sign is None:
+        fail("Sinal não encontrado.", 404)
+    url = sign["video_url"]
+    if url.startswith("/media/"):
+        resp = send_from_directory(current_app.config["UPLOAD_DIR"], os.path.basename(url), conditional=True)
+    else:
+        resp = send_from_directory(current_app.static_folder, url.replace("/static/", "", 1).lstrip("/"), conditional=True)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @bp.post("/api/quizzes/<slug>/responder")
@@ -705,6 +752,8 @@ def update_quiz(slug):
 def delete_quiz(slug):
     u, conn = staff(), get_db()
     row = _editable_quiz(conn, slug, u)
+    for r in conn.execute("SELECT libras_url FROM questions WHERE quiz_id = ?", (row["id"],)):
+        glossary._remove_media(r["libras_url"])
     conn.execute("DELETE FROM quizzes WHERE id = ?", (row["id"],))
     conn.commit()
     return jsonify(ok=True)
@@ -722,6 +771,15 @@ def _parse_question(conn, data):
         if t is None:
             fail("Termo do glossário não encontrado.", 422)
         term_id = t["id"]
+    show_sign = data.get("mostrar_sinal", False)
+    if not isinstance(show_sign, bool):
+        fail("'mostrar_sinal' deve ser verdadeiro ou falso.", 422)
+    if show_sign:
+        if term_id is None:
+            fail("Para mostrar o sinal na pergunta, escolha o termo do glossário.", 422)
+        sign = _term_sign(conn, term_id)
+        if sign is None or sign["status"] == "demonstracao":
+            fail("Esse termo ainda não tem um sinal enviado (provisório ou validado). Vídeo de demonstração não pode ser usado como pergunta.", 422)
     if kind == "verdadeiro_falso":
         value = data.get("verdadeiro")
         if not isinstance(value, bool):
@@ -744,7 +802,7 @@ def _parse_question(conn, data):
             fail("Pergunta de escolha única precisa de exatamente 1 opção correta.", 422)
         if kind == "multipla" and not (1 <= right < len(options)):
             fail("Pergunta de múltipla escolha precisa de pelo menos 1 opção correta e pelo menos 1 incorreta.", 422)
-    return kind, prompt, explanation, term_id, options
+    return kind, prompt, explanation, term_id, options, int(show_sign)
 
 
 def _write_question(conn, qid, options):
@@ -759,10 +817,10 @@ def add_question(slug):
     row = _editable_quiz(conn, slug, u)
     if conn.execute("SELECT COUNT(*) FROM questions WHERE quiz_id = ?", (row["id"],)).fetchone()[0] >= MAX_QUESTIONS:
         fail(f"Um quiz pode ter no máximo {MAX_QUESTIONS} perguntas.", 409)
-    kind, prompt, explanation, term_id, options = _parse_question(conn, contas.body())
+    kind, prompt, explanation, term_id, options, show_sign = _parse_question(conn, contas.body())
     pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM questions WHERE quiz_id = ?", (row["id"],)).fetchone()[0]
-    cur = conn.execute("INSERT INTO questions (quiz_id, position, kind, prompt, explanation, term_id) VALUES (?,?,?,?,?,?)",
-                       (row["id"], pos, kind, prompt, explanation, term_id))
+    cur = conn.execute("INSERT INTO questions (quiz_id, position, kind, prompt, explanation, term_id, show_sign) VALUES (?,?,?,?,?,?,?)",
+                       (row["id"], pos, kind, prompt, explanation, term_id, show_sign))
     _write_question(conn, cur.lastrowid, options)
     conn.execute("UPDATE quizzes SET updated_at = ? WHERE id = ?", (iso(now()), row["id"]))
     conn.commit()
@@ -783,8 +841,8 @@ def update_question(slug, qid):
     u, conn = staff(), get_db()
     row = _editable_quiz(conn, slug, u)
     _question_of(conn, row, qid)
-    kind, prompt, explanation, term_id, options = _parse_question(conn, contas.body())
-    conn.execute("UPDATE questions SET kind=?, prompt=?, explanation=?, term_id=? WHERE id=?", (kind, prompt, explanation, term_id, qid))
+    kind, prompt, explanation, term_id, options, show_sign = _parse_question(conn, contas.body())
+    conn.execute("UPDATE questions SET kind=?, prompt=?, explanation=?, term_id=?, show_sign=? WHERE id=?", (kind, prompt, explanation, term_id, show_sign, qid))
     _write_question(conn, qid, options)
     conn.execute("UPDATE quizzes SET updated_at = ? WHERE id = ?", (iso(now()), row["id"]))
     conn.commit()
@@ -795,7 +853,7 @@ def update_question(slug, qid):
 def delete_question(slug, qid):
     u, conn = staff(), get_db()
     row = _editable_quiz(conn, slug, u)
-    _question_of(conn, row, qid)
+    glossary._remove_media(_question_of(conn, row, qid)["libras_url"])
     conn.execute("DELETE FROM questions WHERE id = ?", (qid,))
     left = conn.execute("SELECT COUNT(*) FROM questions WHERE quiz_id = ?", (row["id"],)).fetchone()[0]
     if left == 0 and row["published"]:
@@ -803,6 +861,46 @@ def delete_question(slug, qid):
     conn.execute("UPDATE quizzes SET updated_at = ? WHERE id = ?", (iso(now()), row["id"]))
     conn.commit()
     return jsonify(_staff_quiz(conn, conn.execute("SELECT * FROM quizzes WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+# ---- pergunta interpretada em LIBRAS (mesmas regras da janela de LIBRAS das aulas)
+def _qtouch(conn, quiz, qid, **fields):
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    conn.execute(f"UPDATE questions SET {cols} WHERE id = ?", [*fields.values(), qid])
+    conn.execute("UPDATE quizzes SET updated_at = ? WHERE id = ?", (iso(now()), quiz["id"]))
+    conn.commit()
+    return jsonify(_staff_quiz(conn, conn.execute("SELECT * FROM quizzes WHERE id = ?", (quiz["id"],)).fetchone(), staff()))
+
+
+@bp.post("/api/conteudo/quizzes/<slug>/perguntas/<int:qid>/libras")
+def upload_question_libras(slug, qid):
+    u, conn = staff(), get_db()
+    quiz = _editable_quiz(conn, slug, u)
+    q = _question_of(conn, quiz, qid)
+    state, by, profile, at = _validation(u, request.form)
+    url = glossary.save_upload("video")
+    glossary._remove_media(q["libras_url"])
+    return _qtouch(conn, quiz, qid, libras_url=url, libras_status=state, libras_validated_by=by, libras_validator_profile=profile, libras_validated_at=at)
+
+
+@bp.put("/api/conteudo/quizzes/<slug>/perguntas/<int:qid>/libras")
+def update_question_libras(slug, qid):
+    u, conn = staff(), get_db()
+    quiz = _editable_quiz(conn, slug, u)
+    q = _question_of(conn, quiz, qid)
+    if not q["libras_url"]:
+        fail("Envie o vídeo da pergunta em LIBRAS antes de definir o estado.", 409)
+    state, by, profile, at = _validation(u, contas.body())
+    return _qtouch(conn, quiz, qid, libras_status=state, libras_validated_by=by, libras_validator_profile=profile, libras_validated_at=at)
+
+
+@bp.delete("/api/conteudo/quizzes/<slug>/perguntas/<int:qid>/libras")
+def delete_question_libras(slug, qid):
+    u, conn = staff(), get_db()
+    quiz = _editable_quiz(conn, slug, u)
+    q = _question_of(conn, quiz, qid)
+    glossary._remove_media(q["libras_url"])
+    return _qtouch(conn, quiz, qid, libras_url=None, libras_status="sem_video", libras_validated_by=None, libras_validator_profile=None, libras_validated_at=None)
 
 
 # ------------------------------------------------- painéis: aprendizagem e turma

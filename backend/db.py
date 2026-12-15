@@ -240,7 +240,14 @@ CREATE TABLE IF NOT EXISTS questions (
     kind        TEXT NOT NULL CHECK (kind IN ('unica', 'multipla', 'verdadeiro_falso')),
     prompt      TEXT NOT NULL CHECK (length(trim(prompt)) BETWEEN 5 AND 500),
     explanation TEXT NOT NULL CHECK (length(trim(explanation)) BETWEEN 5 AND 800),
-    term_id     INTEGER REFERENCES terms(id) ON DELETE SET NULL
+    term_id     INTEGER REFERENCES terms(id) ON DELETE SET NULL,
+    -- pergunta interpretada em LIBRAS (estados: sem_video, provisorio, validado) e pergunta "reconheça o sinal"
+    libras_url  TEXT,
+    libras_status TEXT NOT NULL DEFAULT 'sem_video',
+    libras_validated_by TEXT,
+    libras_validator_profile TEXT,
+    libras_validated_at TEXT,
+    show_sign   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_questions_quiz ON questions(quiz_id, position);
 CREATE TABLE IF NOT EXISTS options (
@@ -280,6 +287,12 @@ _TERM_COLUMNS = {
 }
 
 
+_QUESTION_COLUMNS = {
+    "libras_url": "TEXT", "libras_status": "TEXT NOT NULL DEFAULT 'sem_video'", "libras_validated_by": "TEXT",
+    "libras_validator_profile": "TEXT", "libras_validated_at": "TEXT", "show_sign": "INTEGER NOT NULL DEFAULT 0",
+}
+
+
 def init_db(conn):
     conn.executescript(SCHEMA)
     # migração de bancos criados na Sprint 3 (a tabela terms ganhou colunas)
@@ -287,6 +300,11 @@ def init_db(conn):
     for col, typ in _TERM_COLUMNS.items():
         if col not in existing:
             conn.execute(f"ALTER TABLE terms ADD COLUMN {col} {typ}")
+    # migração: perguntas ganharam LIBRAS na Sprint 4
+    qcols = {r["name"] for r in conn.execute("PRAGMA table_info(questions)")}
+    for col, typ in _QUESTION_COLUMNS.items():
+        if qcols and col not in qcols:
+            conn.execute(f"ALTER TABLE questions ADD COLUMN {col} {typ}")
     conn.commit()
 
 
