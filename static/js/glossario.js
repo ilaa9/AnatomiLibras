@@ -1,5 +1,5 @@
-import { makeAvatarPlayer } from "./avatar.js?v=0.8.1";
-import { $, el, api, announce, norm, renderSignBox, mediaUrl, registrar } from "./common.js?v=0.8.1";
+import { makeAvatarPlayer } from "./avatar.js?v=0.8.2";
+import { $, el, api, announce, norm, renderSignBox, mediaUrl, registrar } from "./common.js?v=0.8.2";
 
 const state = { terms: [], systems: [], q: "", system: "", lastOpened: null };
 
