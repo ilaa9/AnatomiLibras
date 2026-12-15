@@ -1,0 +1,56 @@
+# Release notes — Sprint 4 · v0.8.0 · Videoaulas e quizzes
+
+Data: 14/12/2026 · Branch `main` · Demonstração: https://ilaa9.github.io/AnatomiLibras/aulas.html
+
+## Objetivo
+Oferecer aulas em vídeo acessíveis (legendas, transcrição e espaço para interpretação em LIBRAS) e quizzes com retorno imediato, ligados ao glossário e aos painéis.
+
+## O que foi desenvolvido
+
+### Videoaulas (`aulas.html`)
+- **6 videoaulas de partida**, uma por tema (esqueleto axial, esqueleto apendicular, músculos do tronco e ombro, músculos dos membros, coração e grandes vasos, circulação dos membros inferiores), cada uma com objetivos de aprendizagem, 4 a 5 capítulos e termos do glossário relacionados.
+- **Lista** com busca (sem acento), filtros por sistema e nível, selos de situação (vídeo, legendas, janela de LIBRAS) e progresso de quem está conectado.
+- **Página da aula:** player com velocidade (0,5× a 1,25×), legendas (WebVTT) ligáveis, opção de legenda grande, capítulos que levam ao trecho do vídeo (com `aria-current`), texto de cada capítulo, transcrição completa, links para os termos do glossário e chamada para o quiz da aula.
+- **Janela de LIBRAS separada do vídeo da aula**, com as mesmas regras do glossário: *sem vídeo*, *demonstração*, *provisório* ou *validado*. Fica sincronizada com o vídeo principal, pode ser ampliada e, sem gravação, avisa com clareza que ainda não existe. **Nenhum sinal é gerado ou inventado.**
+- **Progresso:** posição, "continuar de onde parou" e conclusão (no servidor para estudantes; no navegador na versão online).
+
+### Quizzes (`quizzes.html`)
+- **6 quizzes com 36 perguntas** (uma escolha, múltipla escolha e verdadeiro/falso), sem limite de tempo, com ordem embaralhada e envio só depois de responder tudo.
+- **Correção no servidor:** as respostas certas nunca vão nas rotas públicas; respostas forjadas são recusadas (422). Cada pergunta vale 1 ponto, tudo ou nada.
+- **Resultado:** nota, aprovado ou não, marcas ✓ / ✗ / – por pergunta, resposta certa, explicação e link para revisar o termo no glossário; histórico de tentativas e botão de refazer.
+- Visitantes podem praticar (nada é guardado). Só tentativas de estudantes conectados são salvas, e também alimentam o painel.
+
+### Gestão de conteúdo (`conteudo.html`, professores e administradores)
+- Criar, editar e excluir videoaulas e quizzes da própria instituição (rascunho por padrão); enviar vídeo MP4 (até 100 MB), legendas `.vtt` e a janela de LIBRAS (sempre entra como **provisória**).
+- Somente o **administrador** marca a janela como **validada**, informando quem validou e o perfil (pessoa surda, especialista em LIBRAS ou ambos).
+- Editor de quizzes com os três tipos de pergunta, explicação e termo de revisão. Não é possível publicar quiz sem perguntas.
+- Conteúdo da plataforma é somente leitura; professor edita só o que criou; administrador edita tudo da instituição; não há acesso entre instituições.
+
+### Painéis
+- **Estudante:** videoaulas concluídas, quizzes aprovados, tentativas e "continuar de onde parou".
+- **Professor:** por turma, média e aprovação de cada quiz, **perguntas que a turma mais erra** (da mais difícil para a mais fácil) e conclusão das videoaulas.
+- Outras mudanças: menu com Videoaulas e Quizzes, página inicial, tutoriais em `suporte.html` e aviso de privacidade atualizados; exportação de dados da conta inclui progresso e tentativas.
+
+## Segurança e privacidade
+- Rotas de escrita exigem `X-Requested-With` (CSRF) e perfil adequado; permissões por perfil e por instituição testadas.
+- Upload com validação de tipo e tamanho; legendas WebVTT validadas (≤ 512 KB).
+- Dados novos (progresso e tentativas) entram na exportação e são apagados junto com a conta.
+
+## Versão online (GitHub Pages)
+Sem servidor: videoaulas e quizzes funcionam em modo leitura/prática. A correção ocorre no navegador (o arquivo exportado inclui as respostas para esse fim), o progresso fica no `localStorage` e nada vai para um servidor. A gestão de conteúdo explica que depende do servidor. Os painéis de exemplo mostram aprendizagem e quizzes com **dados fictícios**.
+
+## Mídia de demonstração
+Os vídeos das aulas são **clipes de demonstração gerados** (≈ 300 KB no total): mostram título, capítulo e texto, sem narração e **sem sinais em LIBRAS**, e dizem isso na tela. Servem para testar player, legendas e capítulos.
+
+## Testes
+- pytest: **129** (31 novos: conteúdo inicial, respostas não vazam, correção, forja, CSRF, tentativas e painéis, progresso, permissões e isolamento, validação, uploads e estados da janela de LIBRAS, regras de quiz, análise do professor, exportação e exclusão de dados, exportação estática).
+- e2e Sprint 4: **28** no servidor (`tests/e2e_sprint4.mjs`) e **8** na versão estática (`tests/e2e_sprint4_estatico.mjs`).
+- Regressão: atlas 31/31, painéis 31/31 (servidor), Sprint 1 21/21. Auditoria de contraste sem problemas nas telas antigas e nas novas (aulas, aula, quizzes, quiz, resultado, gestão), em 1100 e 390 px.
+
+## Limitações e pendências
+1. **Falta conteúdo real:** as aulas e perguntas de partida precisam de revisão por professor de Anatomia; os vídeos são de demonstração, não aulas gravadas.
+2. **A janela de LIBRAS está vazia** até haver gravações feitas e validadas por pessoas surdas e especialistas.
+3. Revisar o texto de legendas e transcrições com a comunidade surda (leitura em português como segunda língua).
+4. Não testado com leitores de tela reais nem com navegadores diferentes do Chrome; fica para a Sprint 6.
+5. Teste de glossário e2e não foi repetido nesta sprint (nenhuma página do glossário foi alterada, só o menu).
+6. Pendentes: Sprint 6, decisão de stack (Flask/SQLite × React/Node/PostgreSQL), criação de tags/releases (bloqueada neste ambiente).

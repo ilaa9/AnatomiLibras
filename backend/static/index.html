@@ -6,7 +6,7 @@
   <title>AnatomiLibras — Anatomia Humana em LIBRAS</title>
   <meta name="description" content="Atlas 3D, glossário em LIBRAS e acompanhamento de aprendizagem para estudantes surdos da área da saúde.">
   <link rel="icon" href="static/img/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="static/css/style.css?v=0.7.0">
+  <link rel="stylesheet" href="static/css/style.css?v=0.8.0">
 </head>
 <body>
   <a class="skip" href="#principal">Pular para o conteúdo</a>
@@ -19,6 +19,8 @@
         <li><a href="index.html" aria-current="page">Início</a></li>
         <li><a href="atlas.html">Atlas 3D</a></li>
         <li><a href="glossario.html">Glossário</a></li>
+        <li><a href="aulas.html">Videoaulas</a></li>
+        <li><a href="quizzes.html">Quizzes</a></li>
         <li><a href="suporte.html">Suporte</a></li>
         <li><a href="entrar.html" id="nav-conta" class="menu-conta">Entrar</a></li>
       </ul>
@@ -63,9 +65,13 @@
           <h3><a href="suporte.html">Suporte e comunidade</a></h3>
           <p>Tutoriais, dúvidas e um canal para a comunidade surda avaliar e sugerir melhorias.</p>
         </li>
-        <li class="recurso c-pontilhado">
-          <h3>Videoaulas e quizzes</h3>
-          <p>Em breve (Sprint 4): aulas com interpretação em LIBRAS e legendas, e atividades com retorno imediato.</p>
+        <li class="recurso c-laranja">
+          <h3><a href="aulas.html">Videoaulas</a></h3>
+          <p>Aulas curtas com capítulos, legendas, transcrição e uma janela reservada para a interpretação em LIBRAS, que só aparece depois de validada.</p>
+        </li>
+        <li class="recurso c-verde">
+          <h3><a href="quizzes.html">Quizzes</a></h3>
+          <p>Perguntas com correção imediata, explicação de cada resposta e link para revisar o termo no glossário. Sem limite de tempo.</p>
         </li>
       </ul>
     </section>
@@ -90,7 +96,7 @@
 
     <section aria-labelledby="h-estado">
       <h2 id="h-estado">Em que ponto estamos</h2>
-      <p>O AnatomiLibras está em desenvolvimento (MVP em até 6 sprints). Hoje funcionam: estrutura e contas (Sprint 1), glossário (Sprint 2), atlas 3D (Sprint 3) e painéis (Sprint 5). Faltam as videoaulas e os quizzes (Sprint 4) e os testes finais de acessibilidade (Sprint 6). Os vídeos que você vê no glossário são de demonstração e <strong>não são sinais em LIBRAS</strong>.</p>
+      <p>O AnatomiLibras está em desenvolvimento (MVP em até 6 sprints). Hoje funcionam: estrutura e contas (Sprint 1), glossário (Sprint 2), atlas 3D (Sprint 3), videoaulas e quizzes (Sprint 4) e painéis (Sprint 5). Faltam os testes finais de acessibilidade (Sprint 6) e as gravações em LIBRAS validadas. Os vídeos que você vê no glossário e nas aulas são de demonstração e <strong>não são sinais em LIBRAS</strong>.</p>
     </section>
   </main>
 
@@ -106,6 +112,7 @@
           <li><a href="privacidade.html">Privacidade (LGPD)</a></li>
           <li><a href="suporte.html">Suporte e tutoriais</a></li>
           <li><a href="admin.html">Gestão do glossário (equipe)</a></li>
+          <li><a href="conteudo.html">Gestão de aulas e quizzes (professores)</a></li>
           <li><a href="https://github.com/ilaa9/AnatomiLibras" rel="noopener">Código no GitHub</a></li>
         </ul>
       </nav>
@@ -116,6 +123,6 @@
 
 
   <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
-  <script type="module" src="static/js/inicio.js?v=0.7.0"></script>
+  <script type="module" src="static/js/inicio.js?v=0.8.0"></script>
 </body>
 </html>

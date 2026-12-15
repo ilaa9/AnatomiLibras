@@ -1,4 +1,4 @@
-"""Banco de dados SQLite do AnatomiLibras (Sprint 3: sistemas, modelos, estruturas e termos)."""
+"""Banco de dados SQLite do AnatomiLibras (sistemas, modelos, termos, contas, aulas e quizzes)."""
 import json
 import sqlite3
 from pathlib import Path
@@ -162,6 +162,108 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at     TEXT NOT NULL,
     answered_at    TEXT
 );
+-- Sprint 4: videoaulas e quizzes ---------------------------------------------------
+-- institution_id nulo = conteúdo da plataforma (somente leitura pela API); preenchido = conteúdo de uma instituição.
+-- O vídeo da aula e a janela de LIBRAS são separados: a janela segue as mesmas regras de validação do glossário
+-- (nenhum sinal é gerado; "demonstracao" não é um sinal; "validado" exige quem validou e o perfil).
+CREATE TABLE IF NOT EXISTS lessons (
+    id               INTEGER PRIMARY KEY,
+    slug             TEXT NOT NULL UNIQUE,
+    title            TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 3 AND 140),
+    summary          TEXT NOT NULL CHECK (length(trim(summary)) BETWEEN 10 AND 600),
+    system_id        INTEGER NOT NULL REFERENCES systems(id),
+    level            TEXT NOT NULL DEFAULT 'introdutorio' CHECK (level IN ('introdutorio', 'intermediario', 'avancado')),
+    duration_min     INTEGER NOT NULL DEFAULT 5 CHECK (duration_min BETWEEN 1 AND 240),
+    objectives       TEXT NOT NULL DEFAULT '[]',
+    transcript       TEXT,
+    video_url        TEXT,
+    video_status     TEXT NOT NULL DEFAULT 'sem_video' CHECK (video_status IN ('sem_video', 'demonstracao', 'publicado')),
+    captions_url     TEXT,
+    libras_url       TEXT,
+    libras_status    TEXT NOT NULL DEFAULT 'sem_video' CHECK (libras_status IN ('sem_video', 'demonstracao', 'provisorio', 'validado')),
+    libras_validated_by      TEXT,
+    libras_validator_profile TEXT CHECK (libras_validator_profile IS NULL OR libras_validator_profile IN ('pessoa_surda', 'especialista_libras', 'ambos')),
+    libras_validated_at      TEXT,
+    institution_id   INTEGER REFERENCES institutions(id) ON DELETE CASCADE,
+    author_id        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    published        INTEGER NOT NULL DEFAULT 1,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    CHECK (video_status = 'sem_video' OR video_url IS NOT NULL),
+    CHECK (captions_url IS NULL OR video_url IS NOT NULL),
+    CHECK (libras_status = 'sem_video' OR libras_url IS NOT NULL),
+    CHECK (libras_status <> 'validado' OR (libras_validated_by IS NOT NULL AND length(trim(libras_validated_by)) > 0
+                                           AND libras_validator_profile IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_lessons_system ON lessons(system_id, published);
+CREATE TABLE IF NOT EXISTS lesson_chapters (
+    id        INTEGER PRIMARY KEY,
+    lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+    position  INTEGER NOT NULL,
+    title     TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 2 AND 120),
+    start_s   INTEGER NOT NULL DEFAULT 0 CHECK (start_s >= 0),
+    body      TEXT NOT NULL CHECK (length(trim(body)) BETWEEN 5 AND 2000)
+);
+CREATE INDEX IF NOT EXISTS idx_chapters_lesson ON lesson_chapters(lesson_id, position);
+CREATE TABLE IF NOT EXISTS lesson_terms (
+    lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+    term_id   INTEGER NOT NULL REFERENCES terms(id) ON DELETE CASCADE,
+    PRIMARY KEY (lesson_id, term_id)
+);
+CREATE TABLE IF NOT EXISTS lesson_progress (
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    lesson_id    INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+    position_s   INTEGER NOT NULL DEFAULT 0 CHECK (position_s >= 0),
+    completed_at TEXT,
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (user_id, lesson_id)
+);
+CREATE TABLE IF NOT EXISTS quizzes (
+    id             INTEGER PRIMARY KEY,
+    slug           TEXT NOT NULL UNIQUE,
+    title          TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 3 AND 120),
+    description    TEXT NOT NULL CHECK (length(trim(description)) BETWEEN 5 AND 600),
+    system_id      INTEGER NOT NULL REFERENCES systems(id),
+    lesson_id      INTEGER REFERENCES lessons(id) ON DELETE SET NULL,
+    pass_percent   INTEGER NOT NULL DEFAULT 60 CHECK (pass_percent BETWEEN 0 AND 100),
+    shuffle        INTEGER NOT NULL DEFAULT 1,
+    institution_id INTEGER REFERENCES institutions(id) ON DELETE CASCADE,
+    author_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    published      INTEGER NOT NULL DEFAULT 1,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS questions (
+    id          INTEGER PRIMARY KEY,
+    quiz_id     INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    kind        TEXT NOT NULL CHECK (kind IN ('unica', 'multipla', 'verdadeiro_falso')),
+    prompt      TEXT NOT NULL CHECK (length(trim(prompt)) BETWEEN 5 AND 500),
+    explanation TEXT NOT NULL CHECK (length(trim(explanation)) BETWEEN 5 AND 800),
+    term_id     INTEGER REFERENCES terms(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_questions_quiz ON questions(quiz_id, position);
+CREATE TABLE IF NOT EXISTS options (
+    id          INTEGER PRIMARY KEY,
+    question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    text        TEXT NOT NULL CHECK (length(trim(text)) BETWEEN 1 AND 200),
+    is_correct  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_options_question ON options(question_id, position);
+-- cada tentativa guarda o que foi respondido (por pergunta) para o professor ver as questões mais erradas
+CREATE TABLE IF NOT EXISTS attempts (
+    id        INTEGER PRIMARY KEY,
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    quiz_id   INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+    score     INTEGER NOT NULL CHECK (score >= 0),
+    max_score INTEGER NOT NULL CHECK (max_score > 0 AND score <= max_score),
+    passed    INTEGER NOT NULL,
+    answers   TEXT NOT NULL,
+    at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attempts_user ON attempts(user_id, quiz_id, at);
+CREATE INDEX IF NOT EXISTS idx_attempts_quiz ON attempts(quiz_id, at);
 """
 
 

@@ -9,7 +9,7 @@ import unicodedata
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 
 from . import db as dbm
-from . import contas, glossary
+from . import aulas, contas, glossary
 
 CSP = (
     "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; font-src 'self'; "
@@ -42,6 +42,7 @@ def create_app(db_path=None):
     os.makedirs(app.config["UPLOAD_DIR"], exist_ok=True)
     app.register_blueprint(glossary.bp)
     app.register_blueprint(contas.bp)
+    app.register_blueprint(aulas.bp)
     secret = os.environ.get("ANATOMILIBRAS_SECRET")
     if not secret:
         import secrets as _secrets
@@ -52,6 +53,7 @@ def create_app(db_path=None):
     with dbm.connect(app.config["DB_PATH"]) as conn:
         dbm.init_db(conn)
         dbm.seed(conn)
+        aulas.seed_aulas(conn)
 
     def get_db():
         if "db" not in g:
@@ -69,7 +71,7 @@ def create_app(db_path=None):
         resp.headers["Content-Security-Policy"] = CSP
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Referrer-Policy"] = "same-origin"
-        if request.path.startswith("/api/conta") or request.path.startswith("/api/painel") or request.path.startswith("/api/gestao"):
+        if request.path.startswith(("/api/conta", "/api/painel", "/api/gestao", "/api/aulas", "/api/quizzes", "/api/conteudo")):
             resp.headers["Cache-Control"] = "no-store"
         return resp
 
@@ -89,6 +91,9 @@ def create_app(db_path=None):
 
     @app.get("/entrar.html")
     @app.get("/painel.html")
+    @app.get("/aulas.html")
+    @app.get("/quizzes.html")
+    @app.get("/conteudo.html")
     @app.get("/suporte.html")
     def conta_pages():
         return send_from_directory(app.static_folder, request.path.lstrip("/"))

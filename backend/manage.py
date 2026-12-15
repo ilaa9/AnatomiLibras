@@ -10,7 +10,7 @@ import getpass
 import os
 import sys
 
-from . import contas, db as dbm, demo
+from . import aulas, contas, db as dbm, demo
 
 
 def main(argv=None):
@@ -29,6 +29,7 @@ def main(argv=None):
     conn = dbm.connect(os.environ.get("ANATOMILIBRAS_DB", "anatomilibras.db"))
     dbm.init_db(conn)
     dbm.seed(conn)
+    aulas.seed_aulas(conn)
     stamp = contas.iso(contas.now())
     if args.cmd == "instituicao":
         code = contas.new_code("INST")

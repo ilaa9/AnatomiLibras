@@ -66,7 +66,7 @@ async function auditar(nome, page, largura) {
 for (const largura of [1100, 390]) {
   const ctx = await browser.newContext({ viewport: { width: largura, height: 900 } });
   const p = await ctx.newPage();
-  for (const [nome, url] of [["início", "index.html"], ["atlas", "atlas.html"], ["glossário", "glossario.html"], ["termo", "glossario.html#/termo/aorta"], ["suporte", "suporte.html"], ["privacidade", "privacidade.html"], ["entrar", "entrar.html"], ["admin glossário", "admin.html"]]) {
+  for (const [nome, url] of [["início", "index.html"], ["atlas", "atlas.html"], ["glossário", "glossario.html"], ["termo", "glossario.html#/termo/aorta"], ["suporte", "suporte.html"], ["privacidade", "privacidade.html"], ["entrar", "entrar.html"], ["admin glossário", "admin.html"], ["videoaulas", "aulas.html"], ["videoaula", "aulas.html#/aula/esqueleto-axial"], ["quizzes", "quizzes.html"], ["quiz", "quizzes.html#/quiz/esqueleto-axial-quiz"], ["gestão (visitante)", "conteudo.html"]]) {
     await p.goto(`${URL}/${url}`);
     await p.waitForTimeout(600);
     await p.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
@@ -78,6 +78,12 @@ for (const largura of [1100, 390]) {
   await p.click("#aba-entrar"); await p.click("#abrir-recuperar"); await p.waitForTimeout(150); await auditar("entrar: recuperar", p, largura);
   await p.evaluate(() => document.querySelectorAll("#erro").forEach((e) => { e.hidden = false; e.textContent = "Mensagem de erro de exemplo"; }));
   await auditar("entrar: erro", p, largura);
+  // resultado de um quiz
+  await p.goto(`${URL}/quizzes.html#/quiz/esqueleto-axial-quiz`);
+  await p.waitForSelector("fieldset");
+  for (let i = 0; i < await p.locator("fieldset").count(); i++) await p.locator("fieldset").nth(i).locator("input").first().check();
+  await p.click('button[type="submit"]'); await p.waitForSelector(".resultado"); await p.waitForTimeout(300);
+  await auditar("quiz: resultado", p, largura);
   // atlas com seleção
   await p.goto(`${URL}/atlas.html#/atlas/esqueletico/femur-direito`);
   await p.waitForTimeout(900);
@@ -93,6 +99,11 @@ for (const largura of [1100, 390]) {
     await q.waitForTimeout(700);
     await q.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
     await auditar(nome, q, largura);
+    if (email.startsWith("professor")) {
+      await q.goto(`${URL}/conteudo.html`); await q.waitForSelector("#area:not([hidden])");
+      await q.click('button:has-text("Nova videoaula")'); await q.waitForTimeout(300); await auditar("gestão: editor de aula", q, largura);
+      await q.click("#aba-quizzes"); await q.waitForTimeout(200); await auditar("gestão: quizzes", q, largura);
+    }
     await c2.close();
   }
 }

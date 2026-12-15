@@ -31,7 +31,8 @@ def export_demo(app, db_path, out):
     h = {"X-Requested-With": "anatomilibras"}
     for email, perfil, saidas in (
         ("estudante@demo.invalid", "estudante", [("/api/painel/estudante", "painel-estudante")]),
-        ("professor@demo.invalid", "professor", [("/api/painel/professor", "painel-professor")]),
+        ("professor@demo.invalid", "professor", [("/api/painel/professor", "painel-professor"),
+                                                 ("/api/painel/professor/atividades", "painel-professor-atividades")]),
         ("admin@demo.invalid", "administrador", [
             ("/api/painel/administrador", "painel-administrador"), ("/api/gestao/usuarios", "usuarios"),
             ("/api/gestao/turmas", "turmas"), ("/api/gestao/feedback", "mensagens")]),
@@ -51,7 +52,7 @@ def main():
     for sub in ("css", "js", "demo", "fonts", "img"):
         shutil.copytree(ROOT / "backend" / "static" / sub, out / "static" / sub)
 
-    for page in ("index.html", "atlas.html", "glossario.html", "admin.html", "entrar.html", "painel.html", "suporte.html", "privacidade.html"):
+    for page in ("index.html", "atlas.html", "glossario.html", "aulas.html", "quizzes.html", "conteudo.html", "admin.html", "entrar.html", "painel.html", "suporte.html", "privacidade.html"):
         html = (ROOT / "backend" / "static" / page).read_text(encoding="utf-8")
         html = html.replace('<meta charset="utf-8">',
                             '<meta charset="utf-8">\n  <meta name="anatomilibras-modo" content="estatico">', 1)
@@ -77,6 +78,10 @@ def main():
                 write_json(out, f"api/structures/{st['slug']}", detail)
         for t in terms:
             write_json(out, f"api/terms/{t}", get(f"/api/terms/{t}"))
+        from backend import aulas, db as dbm
+        with dbm.connect(db_path) as conn:
+            for rel, payload in aulas.export_static(conn).items():
+                write_json(out, rel, payload)
         export_demo(app, db_path, out)
     print(f"Site estático gerado em {out}")
 

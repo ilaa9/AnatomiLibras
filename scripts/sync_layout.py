@@ -8,10 +8,11 @@ import re
 from pathlib import Path
 
 STATIC = Path(__file__).resolve().parent.parent / "backend" / "static"
-VERSION = "0.7.0"
-MENU = [("index.html", "Início"), ("atlas.html", "Atlas 3D"), ("glossario.html", "Glossário"), ("suporte.html", "Suporte")]
+VERSION = "0.8.0"
+MENU = [("index.html", "Início"), ("atlas.html", "Atlas 3D"), ("glossario.html", "Glossário"), ("aulas.html", "Videoaulas"),
+        ("quizzes.html", "Quizzes"), ("suporte.html", "Suporte")]
 CONTA = ("entrar.html", "painel.html")
-PAGES = ["index.html", "atlas.html", "glossario.html", "suporte.html", "entrar.html", "painel.html", "admin.html", "privacidade.html"]
+PAGES = ["index.html", "atlas.html", "glossario.html", "aulas.html", "quizzes.html", "conteudo.html", "suporte.html", "entrar.html", "painel.html", "admin.html", "privacidade.html"]
 
 
 def topo(page):
@@ -45,6 +46,7 @@ RODAPE = '''<!-- layout:rodape -->
           <li><a href="privacidade.html">Privacidade (LGPD)</a></li>
           <li><a href="suporte.html">Suporte e tutoriais</a></li>
           <li><a href="admin.html">Gestão do glossário (equipe)</a></li>
+          <li><a href="conteudo.html">Gestão de aulas e quizzes (professores)</a></li>
           <li><a href="https://github.com/ilaa9/AnatomiLibras" rel="noopener">Código no GitHub</a></li>
         </ul>
       </nav>

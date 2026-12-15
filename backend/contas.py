@@ -27,7 +27,8 @@ FEEDBACK_KINDS = {
     "duvida": "Dúvida", "sugestao": "Sugestão", "problema": "Problema técnico",
     "comunidade_surda": "Avaliação da comunidade surda",
 }
-SESSION_PREFIXES = ("/api/conta", "/api/painel", "/api/gestao", "/api/eventos", "/api/resultados", "/api/feedback")
+SESSION_PREFIXES = ("/api/conta", "/api/painel", "/api/gestao", "/api/eventos", "/api/resultados", "/api/feedback",
+                    "/api/aulas", "/api/quizzes", "/api/conteudo")
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
 LOW_SCORE = 60  # % abaixo do qual um tema precisa de reforço
@@ -336,6 +337,7 @@ def student_summary(conn, uid):
 
 
 def student_panel(conn, u):
+    from . import aulas  # import tardio: aulas.py usa funções deste módulo
     summary = student_summary(conn, u["id"])
     recents = []
     for r in conn.execute("SELECT kind, ref, at FROM events WHERE user_id = ? ORDER BY at DESC, id DESC LIMIT 8", (u["id"],)):
@@ -356,8 +358,9 @@ def student_panel(conn, u):
     return {
         "usuario": user_payload(u, conn), "resumo": summary, "recentes": recents, "por_sistema": by_system,
         "atividades": acts, "evolucao": [a["percentual"] for a in reversed(acts)],
+        "aprendizagem": aulas.student_learning(conn, u),
         "atalhos": [{"nome": "Atlas 3D", "link": "atlas.html"}, {"nome": "Glossário em LIBRAS", "link": "glossario.html"},
-                    {"nome": "Videoaulas (Sprint 4, em breve)", "link": None}],
+                    {"nome": "Videoaulas", "link": "aulas.html"}, {"nome": "Quizzes", "link": "quizzes.html"}],
     }
 
 
@@ -718,6 +721,10 @@ def export_my_data():
         "acessos": [{"tipo": r["kind"], "ref": r["ref"], "em": r["at"]} for r in conn.execute("SELECT kind, ref, at FROM events WHERE user_id = ? ORDER BY at", (u["id"],))],
         "resultados": [{"atividade": r["activity"], "tema": r["theme"], "pontos": r["score"], "maximo": r["max_score"], "em": r["at"]}
                        for r in conn.execute("SELECT * FROM results WHERE user_id = ? ORDER BY at", (u["id"],))],
+        "aulas": [{"aula": r["slug"], "posicao_s": r["position_s"], "concluida_em": r["completed_at"], "atualizada_em": r["updated_at"]}
+                  for r in conn.execute("SELECT l.slug, p.position_s, p.completed_at, p.updated_at FROM lesson_progress p JOIN lessons l ON l.id = p.lesson_id WHERE p.user_id = ? ORDER BY p.updated_at", (u["id"],))],
+        "tentativas_de_quiz": [{"quiz": r["slug"], "pontos": r["score"], "maximo": r["max_score"], "aprovado": bool(r["passed"]), "em": r["at"]}
+                               for r in conn.execute("SELECT q.slug, a.score, a.max_score, a.passed, a.at FROM attempts a JOIN quizzes q ON q.id = a.quiz_id WHERE a.user_id = ? ORDER BY a.at", (u["id"],))],
         "mensagens": [{"tipo": r["kind"], "mensagem": r["message"], "contato": r["contact"], "situacao": r["status"], "em": r["created_at"]}
                       for r in conn.execute("SELECT * FROM feedback WHERE user_id = ? ORDER BY created_at", (u["id"],))],
     }

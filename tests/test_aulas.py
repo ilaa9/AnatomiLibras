@@ -1,0 +1,471 @@
+"""Sprint 4: videoaulas, quizzes, progresso, gestão de conteúdo e acompanhamento da turma."""
+import io
+import os
+
+import pytest
+
+from backend import aulas, contas, db as dbm, demo
+from backend.app import create_app
+
+H = {"X-Requested-With": "anatomilibras"}
+MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
+VTT = "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nOlá\n"
+
+
+@pytest.fixture
+def app(tmp_path):
+    contas.reset_limits()
+    path = str(tmp_path / "t.db")
+    os.environ["ANATOMILIBRAS_UPLOADS"] = str(tmp_path / "up")
+    app = create_app(path)
+    app.config["TESTING"] = True
+    with dbm.connect(path) as conn:
+        app.ids = demo.build_demo(conn)
+        # segunda instituição, para provar o isolamento
+        stamp = contas.iso(contas.now())
+        inst = conn.execute("INSERT INTO institutions (name, code, created_at) VALUES (?,?,?)", ("Outra instituição", "INST-OUTRA2", stamp)).lastrowid
+        pw = contas.hash_password(demo.DEMO_PASSWORD)
+        for name, email, role in (("Admin B", "admin-b@demo.invalid", "administrador"), ("Prof B", "prof-b@demo.invalid", "professor"),
+                                  ("Aluno B", "aluno-b@demo.invalid", "estudante")):
+            conn.execute("INSERT INTO users (name, email, password_hash, role, institution_id, consent_at, created_at) VALUES (?,?,?,?,?,?,?)",
+                         (name, email, pw, role, inst, stamp, stamp))
+        conn.commit()
+    return app
+
+
+def login(app, email=None):
+    c = app.test_client()
+    if email:
+        r = c.post("/api/conta/entrar", json={"email": email, "senha": demo.DEMO_PASSWORD}, headers=H)
+        assert r.status_code == 200, r.json
+    return c
+
+
+estudante = lambda app: login(app, "estudante@demo.invalid")  # noqa: E731
+professor = lambda app: login(app, "professor@demo.invalid")  # noqa: E731
+admin = lambda app: login(app, "admin@demo.invalid")  # noqa: E731
+anonimo = lambda app: login(app)  # noqa: E731
+
+LESSON = {
+    "titulo": "Ossos da mão", "resumo": "Uma aula curta de teste sobre os ossos da mão.", "sistema": "esqueletico", "nivel": "introdutorio",
+    "duracao_min": 4, "objetivos": ["Nomear os ossos da mão."], "termos": ["radio"], "publicada": True,
+    "capitulos": [{"titulo": "Introdução", "texto": "Texto do primeiro capítulo.", "inicio_s": 0},
+                  {"titulo": "Detalhes", "texto": "Texto do segundo capítulo.", "inicio_s": 20}],
+}
+
+
+def correct_answers(app, slug):
+    """Respostas 100% certas, lidas direto do banco (a API pública nunca as mostra)."""
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        q = conn.execute("SELECT id FROM quizzes WHERE slug = ?", (slug,)).fetchone()["id"]
+        out = {}
+        for r in conn.execute("SELECT id FROM questions WHERE quiz_id = ?", (q,)).fetchall():
+            out[str(r["id"])] = [o["id"] for o in conn.execute("SELECT id FROM options WHERE question_id = ? AND is_correct = 1", (r["id"],))]
+        return out
+
+
+# ------------------------------------------------------------- conteúdo inicial
+def test_seed_has_six_lessons_and_quizzes_without_invented_signs(app):
+    lessons = anonimo(app).get("/api/aulas").json
+    assert len(lessons) == 6
+    for l in lessons:
+        assert l["video"]["status"] == "demonstracao" and "não é uma aula gravada" in l["video"]["label"]
+        assert l["libras"]["status"] == "sem_video" and l["libras"]["video_url"] is None  # nenhum sinal inventado
+        assert l["has_captions"] and l["quiz"] and l["chapters"] >= 4
+    quizzes = anonimo(app).get("/api/quizzes").json
+    assert len(quizzes) == 6 and all(q["question_count"] == 6 for q in quizzes)
+
+
+def test_seed_questions_are_well_formed(app):
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        for q in conn.execute("SELECT id, kind FROM questions").fetchall():
+            opts = conn.execute("SELECT is_correct FROM options WHERE question_id = ?", (q["id"],)).fetchall()
+            right = sum(o["is_correct"] for o in opts)
+            assert len(opts) >= 2
+            if q["kind"] == "multipla":
+                assert 1 <= right < len(opts)
+            else:
+                assert right == 1
+        assert conn.execute("SELECT COUNT(*) FROM questions").fetchone()[0] == 36
+        assert conn.execute("SELECT COUNT(*) FROM questions WHERE term_id IS NULL").fetchone()[0] < 10
+
+
+def test_seed_is_idempotent(app):
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        aulas.seed_aulas(conn)
+        assert conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0] == 6
+
+
+def test_lesson_detail_has_chapters_terms_captions_and_quiz(app):
+    d = anonimo(app).get("/api/aulas/esqueleto-axial").json
+    assert [c["position"] for c in d["chapters"]] == [1, 2, 3, 4]
+    assert d["chapters"][0]["start_s"] == 0 and d["chapters"][1]["start_s"] > 0
+    assert d["chapters"][1]["start_label"].count(":") == 1
+    assert d["video"]["captions_url"].endswith(".vtt") and d["objectives"] and d["transcript"]
+    assert {t["slug"] for t in d["terms"]} >= {"cranio", "sacro"} and all(t["sign_label"] for t in d["terms"])
+    assert d["quiz"]["slug"] == "esqueleto-axial-quiz"
+    assert anonimo(app).get("/api/aulas/nao-existe").status_code == 404
+
+
+def test_demo_media_files_exist_and_captions_are_webvtt(app):
+    root = os.path.join(os.path.dirname(dbm.__file__), "static", "demo", "aulas")
+    for l in anonimo(app).get("/api/aulas").json:
+        assert os.path.exists(os.path.join(root, f"{l['slug']}.mp4"))
+        assert open(os.path.join(root, f"{l['slug']}.vtt"), encoding="utf-8").read().startswith("WEBVTT")
+
+
+# -------------------------------------------------------------------- quizzes
+def test_quiz_for_taking_never_leaks_answers(app):
+    d = anonimo(app).get("/api/quizzes/esqueleto-axial-quiz").json
+    assert len(d["questions"]) == 6
+    flat = str(d)
+    for banned in ("correct", "explanation", "is_correct", "right"):
+        assert banned not in flat
+    assert all(len(q["options"]) >= 2 for q in d["questions"])
+
+
+def test_grading_all_correct_and_all_wrong(app):
+    c = anonimo(app)
+    ok = c.post("/api/quizzes/esqueleto-axial-quiz/responder", json={"respostas": correct_answers(app, "esqueleto-axial-quiz")}, headers=H).json
+    assert ok["summary"]["score"] == 6 and ok["summary"]["percent"] == 100 and ok["summary"]["passed"] is True
+    assert all(q["correct"] and q["explanation"] for q in ok["questions"])
+    assert ok["summary"]["saved"] is False and "conta" in ok["summary"]["not_saved_reason"]
+    blank = c.post("/api/quizzes/esqueleto-axial-quiz/responder", json={"respostas": {}}, headers=H).json
+    assert blank["summary"]["score"] == 0 and blank["summary"]["passed"] is False and all(q["blank"] for q in blank["questions"])
+
+
+def test_multiple_choice_is_all_or_nothing(app):
+    answers = correct_answers(app, "esqueleto-axial-quiz")
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        qid = conn.execute("SELECT id FROM questions WHERE kind = 'multipla' AND quiz_id = (SELECT id FROM quizzes WHERE slug = 'esqueleto-axial-quiz')").fetchone()["id"]
+    assert len(answers[str(qid)]) == 2
+    answers[str(qid)] = answers[str(qid)][:1]  # só metade das corretas
+    r = anonimo(app).post("/api/quizzes/esqueleto-axial-quiz/responder", json={"respostas": answers}, headers=H).json
+    assert r["summary"]["score"] == 5
+    wrong = next(q for q in r["questions"] if q["id"] == qid)
+    assert wrong["correct"] is False and len(wrong["right"]) == 2 and wrong["term"]["slug"]
+
+
+def test_grading_rejects_forged_answers(app):
+    c, url = anonimo(app), "/api/quizzes/esqueleto-axial-quiz/responder"
+    other = correct_answers(app, "musculos-membros-quiz")
+    assert c.post(url, json={"respostas": other}, headers=H).status_code == 422          # perguntas de outro quiz
+    qid = next(iter(correct_answers(app, "esqueleto-axial-quiz")))
+    assert c.post(url, json={"respostas": {qid: [999999]}}, headers=H).status_code == 422  # opção que não existe
+    assert c.post(url, json={"respostas": {qid: "a"}}, headers=H).status_code == 422
+    assert c.post(url, json={"respostas": {qid: [True]}}, headers=H).status_code == 422
+    assert c.post(url, json={"respostas": [1]}, headers=H).status_code == 422
+    two = correct_answers(app, "esqueleto-axial-quiz")[qid] * 2 + [next(iter(correct_answers(app, "musculos-membros-quiz").values()))[0]]
+    assert c.post(url, json={"respostas": {qid: two}}, headers=H).status_code == 422
+    assert c.post(url, json={"respostas": {}}).status_code == 403                          # sem o cabeçalho anti-CSRF
+
+
+def test_single_choice_rejects_two_options(app):
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        q = conn.execute("SELECT id FROM questions WHERE kind = 'unica' ORDER BY id LIMIT 1").fetchone()["id"]
+        qz = conn.execute("SELECT slug FROM quizzes WHERE id = (SELECT quiz_id FROM questions WHERE id = ?)", (q,)).fetchone()["slug"]
+        ids = [o["id"] for o in conn.execute("SELECT id FROM options WHERE question_id = ?", (q,))][:2]
+    r = anonimo(app).post(f"/api/quizzes/{qz}/responder", json={"respostas": {str(q): ids}}, headers=H)
+    assert r.status_code == 422
+
+
+def test_student_attempt_is_saved_and_feeds_results(app):
+    c = estudante(app)
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        before = conn.execute("SELECT COUNT(*) FROM results WHERE user_id = ?", (app.ids["estudantes"][0],)).fetchone()[0]
+    r = c.post("/api/quizzes/esqueleto-axial-quiz/responder", json={"respostas": correct_answers(app, "esqueleto-axial-quiz")}, headers=H).json
+    assert r["summary"]["saved"] is True
+    hist = c.get("/api/quizzes/esqueleto-axial-quiz/tentativas").json
+    assert hist[0]["percent"] == 100 and hist[0]["passed"] is True
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM results WHERE user_id = ?", (app.ids["estudantes"][0],)).fetchone()[0] == before + 1
+        last = conn.execute("SELECT activity, theme, score, max_score FROM results WHERE user_id = ? ORDER BY id DESC LIMIT 1", (app.ids["estudantes"][0],)).fetchone()
+    assert (last["activity"], last["theme"], last["score"], last["max_score"]) == ("Quiz: esqueleto axial", "esqueletico", 6, 6)
+    mine = next(q for q in c.get("/api/quizzes").json if q["slug"] == "esqueleto-axial-quiz")["mine"]
+    assert mine["best_percent"] == 100 and mine["passed"] is True and mine["attempts"] >= 1
+    assert estudante(app).get("/api/painel/estudante").json["aprendizagem"]["tentativas"] >= 1
+
+
+def test_staff_attempt_is_a_preview_and_not_saved(app):
+    r = professor(app).post("/api/quizzes/esqueleto-axial-quiz/responder", json={"respostas": {}}, headers=H).json
+    assert r["summary"]["saved"] is False and "pré-visualização" in r["summary"]["not_saved_reason"]
+    assert professor(app).get("/api/quizzes/esqueleto-axial-quiz/tentativas").status_code == 403
+    assert anonimo(app).get("/api/quizzes/esqueleto-axial-quiz/tentativas").status_code == 401
+
+
+# ------------------------------------------------------------------- progresso
+def test_progress_resume_complete_and_undo(app):
+    c = estudante(app)
+    url = "/api/aulas/esqueleto-axial/progresso"
+    assert c.post(url, json={"posicao_s": 37}, headers=H).json == {"posicao_s": 37, "concluida": False, "concluida_em": None}
+    assert c.get("/api/aulas/esqueleto-axial").json["progress"]["posicao_s"] == 37
+    done = c.post(url, json={"posicao_s": 0, "concluida": True}, headers=H).json
+    assert done["concluida"] is True and done["concluida_em"]
+    again = c.post(url, json={"posicao_s": 12}, headers=H).json
+    assert again["concluida"] is True and again["concluida_em"] == done["concluida_em"]  # continua concluída
+    assert c.post(url, json={"posicao_s": 0, "concluida": False}, headers=H).json["concluida"] is False
+    assert c.post(url, json={"posicao_s": -3}, headers=H).status_code == 400
+    assert c.post(url, json={"posicao_s": 1}).status_code == 403
+
+
+def test_progress_requires_a_student(app):
+    url = "/api/aulas/esqueleto-axial/progresso"
+    assert anonimo(app).post(url, json={"posicao_s": 1}, headers=H).status_code == 401
+    assert professor(app).post(url, json={"posicao_s": 1}, headers=H).status_code == 403
+    assert anonimo(app).get("/api/aulas/esqueleto-axial").json["progress"] is None
+
+
+# ----------------------------------------------------------- gestão de aulas
+def test_students_and_visitors_cannot_manage_content(app):
+    for c in (anonimo(app), estudante(app)):
+        assert c.get("/api/conteudo/aulas").status_code in (401, 403)
+        assert c.post("/api/conteudo/aulas", json=LESSON, headers=H).status_code in (401, 403)
+        assert c.post("/api/conteudo/quizzes", json={}, headers=H).status_code in (401, 403)
+
+
+def test_professor_creates_lesson_draft_then_publishes(app):
+    p = professor(app)
+    draft = {**LESSON, "publicada": False}
+    r = p.post("/api/conteudo/aulas", json=draft, headers=H)
+    assert r.status_code == 201
+    slug = r.json["slug"]
+    assert r.json["published"] is False and r.json["origin"] == "instituicao" and r.json["can_edit"] is True
+    assert r.json["transcript"].startswith("Introdução")  # transcrição automática a partir dos capítulos
+    assert [t["slug"] for t in r.json["terms"]] == ["radio"]
+    # rascunho: ninguém de fora vê
+    assert estudante(app).get(f"/api/aulas/{slug}").status_code == 404
+    assert slug not in [l["slug"] for l in estudante(app).get("/api/aulas").json]
+    assert p.put(f"/api/conteudo/aulas/{slug}", json=LESSON, headers=H).status_code == 200
+    # publicada: o estudante da mesma instituição vê; visitante e outra instituição, não
+    assert estudante(app).get(f"/api/aulas/{slug}").status_code == 200
+    assert anonimo(app).get(f"/api/aulas/{slug}").status_code == 404
+    assert login(app, "aluno-b@demo.invalid").get(f"/api/aulas/{slug}").status_code == 404
+    assert login(app, "prof-b@demo.invalid").get(f"/api/conteudo/aulas/{slug}").status_code == 404
+
+
+def test_lesson_validation(app):
+    p = professor(app)
+    bad = lambda **kw: p.post("/api/conteudo/aulas", json={**LESSON, **kw}, headers=H).status_code  # noqa: E731
+    assert bad(titulo="ab") == 400
+    assert bad(sistema="inexistente") == 422
+    assert bad(nivel="mestre") == 422
+    assert bad(objetivos=[]) == 400
+    assert bad(capitulos=[]) == 400
+    assert bad(capitulos=[{"titulo": "A1", "texto": "Texto válido aqui.", "inicio_s": 30}, {"titulo": "B1", "texto": "Outro texto válido.", "inicio_s": 10}]) == 422
+    assert bad(termos=["termo-que-nao-existe"]) == 422
+    assert bad(duracao_min=0) == 400
+    assert bad(publicada="sim") == 400
+
+
+def test_edit_permissions_between_professors_and_admin(app):
+    slug = professor(app).post("/api/conteudo/aulas", json=LESSON, headers=H).json["slug"]
+    pb, ab = login(app, "prof-b@demo.invalid"), login(app, "admin-b@demo.invalid")
+    assert pb.put(f"/api/conteudo/aulas/{slug}", json=LESSON, headers=H).status_code == 404   # outra instituição nem enxerga
+    assert ab.delete(f"/api/conteudo/aulas/{slug}", headers=H).status_code == 404
+    assert admin(app).put(f"/api/conteudo/aulas/{slug}", json={**LESSON, "titulo": "Editada pelo admin"}, headers=H).status_code == 200
+    # outro professor da mesma instituição, mas que não é o autor
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        inst = conn.execute("SELECT id FROM institutions WHERE code = 'INST-DEMO22'").fetchone()["id"]
+        stamp = contas.iso(contas.now())
+        conn.execute("INSERT INTO users (name, email, password_hash, role, institution_id, consent_at, created_at) VALUES (?,?,?,?,?,?,?)",
+                     ("Prof C", "prof-c@demo.invalid", contas.hash_password(demo.DEMO_PASSWORD), "professor", inst, stamp, stamp))
+        conn.commit()
+    pc = login(app, "prof-c@demo.invalid")
+    assert pc.put(f"/api/conteudo/aulas/{slug}", json=LESSON, headers=H).status_code == 403
+    assert pc.get(f"/api/conteudo/aulas/{slug}").json["can_edit"] is False
+    assert admin(app).delete(f"/api/conteudo/aulas/{slug}", headers=H).status_code == 200
+    assert professor(app).get(f"/api/conteudo/aulas/{slug}").status_code == 404
+
+
+def test_platform_content_is_read_only(app):
+    for c in (professor(app), admin(app)):
+        assert c.put("/api/conteudo/aulas/esqueleto-axial", json=LESSON, headers=H).status_code == 403
+        assert c.delete("/api/conteudo/aulas/esqueleto-axial", headers=H).status_code == 403
+        assert c.post("/api/conteudo/quizzes/esqueleto-axial-quiz/perguntas", json={}, headers=H).status_code == 403
+    listed = {l["slug"]: l for l in professor(app).get("/api/conteudo/aulas").json}
+    assert listed["esqueleto-axial"]["can_edit"] is False and listed["esqueleto-axial"]["origin"] == "plataforma"
+
+
+# ------------------------------------------------------------------ mídia
+def test_video_captions_and_libras_uploads(app):
+    p, a = professor(app), admin(app)
+    slug = p.post("/api/conteudo/aulas", json=LESSON, headers=H).json["slug"]
+    up = lambda c, kind, data, name, **form: c.post(f"/api/conteudo/aulas/{slug}/{kind}", headers=H, content_type="multipart/form-data",  # noqa: E731
+                                                       data={"file": (io.BytesIO(data), name), **form})
+    # legenda exige vídeo
+    assert up(p, "legendas", VTT.encode(), "a.vtt").status_code == 409
+    assert up(p, "video", b"nao e video", "a.mp4").status_code == 415
+    r = up(p, "video", MP4, "a.mp4")
+    assert r.status_code == 200 and r.json["video"]["status"] == "publicado" and r.json["video"]["video_url"].startswith("/media/")
+    assert up(p, "legendas", b"nao e vtt", "a.vtt").status_code == 415
+    assert up(p, "legendas", b"WEBVTT sem tempos", "a.vtt").status_code == 415
+    assert up(p, "legendas", "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nÉ".encode("latin-1"), "a.vtt").status_code == 415
+    r = up(p, "legendas", VTT.encode(), "a.vtt")
+    assert r.status_code == 200 and r.json["video"]["captions_url"].endswith(".vtt")
+    assert os.path.exists(os.path.join(app.config["UPLOAD_DIR"], r.json["video"]["captions_url"].split("/")[-1]))
+    media = anonimo(app).get(r.json["video"]["captions_url"])
+    assert media.status_code == 200 and media.data.decode().startswith("WEBVTT")
+    # janela de LIBRAS: professor só envia como provisória
+    r = up(p, "libras", MP4, "l.mp4")
+    assert r.json["libras"]["status"] == "provisorio" and "aguardando validação" in r.json["libras"]["label"]
+    assert up(p, "libras", MP4, "l.mp4", estado="validado", validado_por="Maria", perfil_validador="pessoa_surda").status_code == 403
+    # administrador valida, mas precisa informar quem validou e o perfil
+    assert a.put(f"/api/conteudo/aulas/{slug}/libras", json={"estado": "validado"}, headers=H).status_code == 400
+    assert a.put(f"/api/conteudo/aulas/{slug}/libras", json={"estado": "validado", "validado_por": "Maria"}, headers=H).status_code == 422
+    r = a.put(f"/api/conteudo/aulas/{slug}/libras", json={"estado": "validado", "validado_por": "Maria Souza", "perfil_validador": "ambos"}, headers=H)
+    assert r.status_code == 200 and r.json["libras"]["status"] == "validado" and r.json["libras"]["validator_label"]
+    assert a.put(f"/api/conteudo/aulas/{slug}/libras", json={"estado": "provisorio"}, headers=H).json["libras"]["validated_by"] is None
+    # remover o vídeo remove também as legendas
+    r = p.delete(f"/api/conteudo/aulas/{slug}/video", headers=H)
+    assert r.json["video"]["status"] == "sem_video" and r.json["video"]["captions_url"] is None
+    assert p.delete(f"/api/conteudo/aulas/{slug}/libras", headers=H).json["libras"]["status"] == "sem_video"
+    assert p.put(f"/api/conteudo/aulas/{slug}/libras", json={"estado": "provisorio"}, headers=H).status_code == 409
+
+
+def test_deleting_a_lesson_removes_its_media(app):
+    p = professor(app)
+    slug = p.post("/api/conteudo/aulas", json=LESSON, headers=H).json["slug"]
+    url = p.post(f"/api/conteudo/aulas/{slug}/video", headers=H, content_type="multipart/form-data", data={"file": (io.BytesIO(MP4), "a.mp4")}).json["video"]["video_url"]
+    path = os.path.join(app.config["UPLOAD_DIR"], url.split("/")[-1])
+    assert os.path.exists(path)
+    assert p.delete(f"/api/conteudo/aulas/{slug}", headers=H).status_code == 200
+    assert not os.path.exists(path)
+
+
+# ----------------------------------------------------------- gestão de quizzes
+QUIZ = {"titulo": "Quiz da turma", "descricao": "Quiz de teste criado pelo professor.", "sistema": "esqueletico", "aprovacao": 70, "embaralhar": False}
+
+
+def question(**kw):
+    base = {"tipo": "unica", "enunciado": "Qual osso fica na coxa?", "explicacao": "O fêmur é o osso da coxa.", "termo": "femur",
+            "opcoes": [{"texto": "Fêmur", "correta": True}, {"texto": "Úmero", "correta": False}]}
+    return {**base, **kw}
+
+
+def test_quiz_authoring_flow(app):
+    p = professor(app)
+    r = p.post("/api/conteudo/quizzes", json=QUIZ, headers=H)
+    assert r.status_code == 201 and r.json["published"] is False and r.json["questions"] == []
+    slug = r.json["slug"]
+    assert p.put(f"/api/conteudo/quizzes/{slug}", json={**QUIZ, "publicado": True}, headers=H).status_code == 409   # sem perguntas
+    assert p.post("/api/conteudo/quizzes", json={**QUIZ, "publicado": True}, headers=H).status_code == 409
+    add = lambda q: p.post(f"/api/conteudo/quizzes/{slug}/perguntas", json=q, headers=H)  # noqa: E731
+    assert add(question()).status_code == 201
+    assert add(question(tipo="multipla", opcoes=[{"texto": "A", "correta": True}, {"texto": "B", "correta": True}, {"texto": "C", "correta": False}])).status_code == 201
+    r = add({"tipo": "verdadeiro_falso", "enunciado": "O fêmur fica na coxa.", "explicacao": "Verdadeiro, é o osso da coxa.", "verdadeiro": True})
+    assert r.status_code == 201
+    vf = r.json["questions"][-1]
+    assert [o["text"] for o in vf["options"]] == ["Verdadeiro", "Falso"] and vf["correct"] == [vf["options"][0]["id"]]
+    assert r.json["questions"][0]["term"]["slug"] == "femur"
+    # regras de cada tipo de pergunta
+    assert add(question(opcoes=[{"texto": "A", "correta": True}, {"texto": "B", "correta": True}])).status_code == 422   # única com 2 corretas
+    assert add(question(opcoes=[{"texto": "A", "correta": False}, {"texto": "B", "correta": False}])).status_code == 422
+    assert add(question(opcoes=[{"texto": "A", "correta": True}])).status_code == 422
+    assert add(question(opcoes=[{"texto": "A", "correta": True}, {"texto": "a", "correta": False}])).status_code == 422  # repetidas
+    assert add(question(tipo="multipla", opcoes=[{"texto": "A", "correta": True}, {"texto": "B", "correta": True}])).status_code == 422  # todas corretas
+    assert add(question(tipo="outro")).status_code == 422
+    assert add(question(enunciado="oi")).status_code == 400
+    assert add(question(termo="nao-existe")).status_code == 422
+    assert add({"tipo": "verdadeiro_falso", "enunciado": "Sem gabarito aqui.", "explicacao": "Falta o campo."}).status_code == 422
+    # publicar e o estudante responder
+    assert p.put(f"/api/conteudo/quizzes/{slug}", json={**QUIZ, "publicado": True}, headers=H).json["published"] is True
+    e = estudante(app)
+    public = e.get(f"/api/quizzes/{slug}").json
+    assert len(public["questions"]) == 3 and "correct" not in str(public)
+    assert anonimo(app).get(f"/api/quizzes/{slug}").status_code == 404
+    answers = {str(q["id"]): q["correct"] for q in p.get(f"/api/conteudo/quizzes/{slug}").json["questions"]}
+    r = e.post(f"/api/quizzes/{slug}/responder", json={"respostas": answers}, headers=H).json
+    assert r["summary"]["percent"] == 100 and r["summary"]["pass_percent"] == 70 and r["summary"]["saved"] is True
+
+
+def test_question_edit_delete_and_unpublish_when_empty(app):
+    p = professor(app)
+    slug = p.post("/api/conteudo/quizzes", json=QUIZ, headers=H).json["slug"]
+    qid = p.post(f"/api/conteudo/quizzes/{slug}/perguntas", json=question(), headers=H).json["questions"][0]["id"]
+    p.put(f"/api/conteudo/quizzes/{slug}", json={**QUIZ, "publicado": True}, headers=H)
+    r = p.put(f"/api/conteudo/quizzes/{slug}/perguntas/{qid}", json=question(enunciado="Qual osso forma a coxa?", opcoes=[{"texto": "Tíbia", "correta": False}, {"texto": "Fêmur", "correta": True}]), headers=H)
+    assert r.status_code == 200 and r.json["questions"][0]["prompt"] == "Qual osso forma a coxa?" and len(r.json["questions"][0]["options"]) == 2
+    assert p.put(f"/api/conteudo/quizzes/{slug}/perguntas/99999", json=question(), headers=H).status_code == 404
+    r = p.delete(f"/api/conteudo/quizzes/{slug}/perguntas/{qid}", headers=H)
+    assert r.json["questions"] == [] and r.json["published"] is False  # sem perguntas, volta a rascunho
+    assert estudante(app).get(f"/api/quizzes/{slug}").status_code == 404
+
+
+def test_quiz_can_link_to_visible_lesson_only(app):
+    p = professor(app)
+    assert p.post("/api/conteudo/quizzes", json={**QUIZ, "aula": "esqueleto-axial"}, headers=H).json["lesson"]["slug"] == "esqueleto-axial"
+    assert p.post("/api/conteudo/quizzes", json={**QUIZ, "aula": "nao-existe"}, headers=H).status_code == 422
+    other = login(app, "prof-b@demo.invalid").post("/api/conteudo/aulas", json=LESSON, headers=H).json["slug"]
+    assert p.post("/api/conteudo/quizzes", json={**QUIZ, "aula": other}, headers=H).status_code == 422  # aula de outra instituição
+
+
+def test_quiz_permissions(app):
+    slug = professor(app).post("/api/conteudo/quizzes", json=QUIZ, headers=H).json["slug"]
+    assert login(app, "prof-b@demo.invalid").post(f"/api/conteudo/quizzes/{slug}/perguntas", json=question(), headers=H).status_code == 404
+    assert admin(app).post(f"/api/conteudo/quizzes/{slug}/perguntas", json=question(), headers=H).status_code == 201
+    assert admin(app).delete(f"/api/conteudo/quizzes/{slug}", headers=H).status_code == 200
+    assert professor(app).get(f"/api/conteudo/quizzes/{slug}").status_code == 404
+
+
+# ------------------------------------------------------------- acompanhamento
+def test_teacher_sees_hardest_questions_and_lesson_completion(app):
+    d = professor(app).get("/api/painel/professor/atividades").json
+    assert d["turma"]["nome"].startswith("Anatomia I") and d["estudantes"] == 12
+    assert len(d["quizzes"]) == 6 and len(d["aulas"]) == 6
+    assert all(0 <= q["media"] <= 100 for q in d["quizzes"] if q["media"] is not None)
+    cardio = next(q for q in d["quizzes"] if q["slug"] == "coracao-grandes-vasos-quiz")
+    scores = [p["acertos"] for p in cardio["perguntas"] if p["acertos"] is not None]
+    assert scores == sorted(scores) and cardio["tentativas"] > 0 and cardio["estudantes"] <= 12   # pior pergunta primeiro
+    assert any(a["concluida"] for a in d["aulas"])
+    assert professor(app).get("/api/painel/professor/atividades?turma=999999").status_code == 404
+    assert estudante(app).get("/api/painel/professor/atividades").status_code == 403
+    assert login(app, "prof-b@demo.invalid").get("/api/painel/professor/atividades").json["turma"] is None
+
+
+def test_teacher_cannot_read_another_teachers_class_activity(app):
+    cid = professor(app).get("/api/painel/professor/atividades").json["turma"]["id"]
+    assert login(app, "prof-b@demo.invalid").get(f"/api/painel/professor/atividades?turma={cid}").status_code == 404
+
+
+def test_student_panel_shows_learning_summary(app):
+    e = estudante(app)
+    e.post("/api/aulas/esqueleto-axial/progresso", json={"posicao_s": 25}, headers=H)
+    a = e.get("/api/painel/estudante").json["aprendizagem"]
+    assert a["aulas_total"] == 6 and a["quizzes_total"] == 6
+    assert any(x["slug"] == "esqueleto-axial" and x["posicao_label"] == "0:25" for x in a["continuar"])
+    links = {s["nome"]: s["link"] for s in e.get("/api/painel/estudante").json["atalhos"]}
+    assert links["Videoaulas"] == "aulas.html" and links["Quizzes"] == "quizzes.html"
+    assert "Sprint 4" not in str(links)
+
+
+def test_data_export_and_account_deletion_include_learning(app):
+    e = estudante(app)
+    e.post("/api/aulas/esqueleto-axial/progresso", json={"posicao_s": 5, "concluida": True}, headers=H)
+    e.post("/api/quizzes/esqueleto-axial-quiz/responder", json={"respostas": {}}, headers=H)
+    d = e.get("/api/conta/meus-dados").json
+    assert any(x["aula"] == "esqueleto-axial" and x["concluida_em"] for x in d["aulas"])
+    assert any(x["quiz"] == "esqueleto-axial-quiz" for x in d["tentativas_de_quiz"])
+    uid = app.ids["estudantes"][0]
+    assert e.delete("/api/conta", json={"senha": demo.DEMO_PASSWORD}, headers=H).status_code == 200
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        for table in ("attempts", "lesson_progress", "results"):
+            assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id = ?", (uid,)).fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM quizzes").fetchone()[0] == 6  # o conteúdo continua
+
+
+def test_user_deletion_keeps_authored_content_without_author(app):
+    p = professor(app)
+    slug = p.post("/api/conteudo/aulas", json=LESSON, headers=H).json["slug"]
+    assert p.delete("/api/conta", json={"senha": demo.DEMO_PASSWORD}, headers=H).status_code == 200
+    d = admin(app).get(f"/api/conteudo/aulas/{slug}")
+    assert d.status_code == 200 and d.json["can_edit"] is True  # o administrador segue podendo editar
+
+
+def test_static_export_has_answers_only_for_platform_content(app):
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        professor(app).post("/api/conteudo/aulas", json=LESSON, headers=H)
+        files = aulas.export_static(conn)
+    assert {"api/aulas", "api/quizzes", "api/aulas/esqueleto-axial", "api/quizzes/esqueleto-axial-quiz"} <= set(files)
+    assert len(files["api/aulas"]) == 6 and all(not k.endswith("ossos-da-mao") for k in files)
+    q = files["api/quizzes/esqueleto-axial-quiz"]["questions"][0]
+    assert q["correct"] and q["explanation"]

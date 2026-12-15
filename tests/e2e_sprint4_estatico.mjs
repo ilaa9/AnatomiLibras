@@ -1,0 +1,25 @@
+// E2E Sprint 4 na versão estática (GitHub Pages). Uso: node tests/e2e_sprint4_estatico.mjs URL_DO_SITE_ESTATICO
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const p = await (await b.newContext({viewport:{width:390,height:900}})).newPage();
+const erros=[]; p.on("pageerror",e=>erros.push(e.message)); p.on("console",m=>m.type()==="error"&&erros.push(m.text()));
+const U=process.argv[2]||"http://127.0.0.1:5059"; let ok=0,f=0; const t=(n,c)=>{c?ok++:f++;console.log((c?"PASS ":"FAIL ")+n)};
+await p.goto(U+"/aulas.html"); await p.waitForSelector("#aulas a[href*='/aula/']");
+t("static: 6 aulas",(await p.locator("#aulas a[href*='/aula/']").count())>=6);
+await p.goto(U+"/aulas.html#/aula/circulacao-membros-inferiores"); await p.waitForSelector("video");
+t("static: vídeo e capítulos",(await p.locator(".capitulos button").count())>=4);
+await p.locator(".capitulos button").nth(1).click(); await p.waitForTimeout(400);
+t("static: capítulo move vídeo",(await p.evaluate(()=>document.querySelector("video").currentTime))>3);
+await p.click('button:has-text("Marcar aula como concluída")'); await p.waitForTimeout(300);
+await p.reload(); await p.waitForSelector("video");
+t("static: progresso lembrado (localStorage)",/concluída/i.test(await p.locator("main").innerText()));
+await p.goto(U+"/quizzes.html#/quiz/esqueleto-axial-quiz"); await p.waitForSelector("fieldset");
+const n=await p.locator("fieldset").count();
+for(let i=0;i<n;i++) await p.locator("fieldset").nth(i).locator("input").first().check();
+await p.click('button[type="submit"]'); await p.waitForSelector(".resultado");
+t("static: correção local",/\d+ de 6/.test(await p.locator(".resultado").innerText()));
+await p.goto(U+"/conteudo.html"); await p.waitForSelector("#sem-acesso:not([hidden])"); t("static: gestão explica limitação",true);
+await p.goto(U+"/painel.html?demo=estudante"); await p.waitForSelector("text=Videoaulas e quizzes"); t("static: painel estudante demo com aprendizagem",true);
+await p.goto(U+"/painel.html?demo=professor"); await p.waitForSelector("text=Quizzes da turma"); t("static: painel professor demo com quizzes",(await p.locator("summary:has-text('Perguntas que mais erram')").count())>=1);
+console.log(ok+" ok, "+f+" falhas", [...new Set(erros)]); await b.close(); process.exit(f?1:0);

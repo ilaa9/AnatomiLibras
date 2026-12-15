@@ -1,0 +1,227 @@
+// Quizzes (Sprint 4): lista, resolução com correção no servidor, explicações e histórico.
+import { $, el, api, announce, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.0";
+
+const state = { quizzes: [], systems: [], system: "", lastOpened: null, user: null };
+
+// -------------------------------------------------------------------- lista
+function resumoMeu(q) {
+  if (!q.mine) return null;
+  if (!q.mine.attempts) return el("p", { class: "meta", text: "Você ainda não fez este quiz." });
+  return el("p", { class: "meta" }, `Seu melhor resultado: ${q.mine.best_percent}% `,
+    el("span", { class: q.mine.passed ? "selo ok-selo" : "selo provisorio", text: q.mine.passed ? "✓ aprovado" : "ainda abaixo da nota de aprovação" }),
+    ` · ${q.mine.attempts} ${q.mine.attempts === 1 ? "tentativa" : "tentativas"}`);
+}
+
+function renderList() {
+  const items = state.quizzes.filter((q) => !state.system || q.system.slug === state.system);
+  const ul = $("quizzes");
+  ul.replaceChildren();
+  for (const q of items) {
+    const href = `#/quiz/${encodeURIComponent(q.slug)}`;
+    const link = el("a", { href, "data-slug": q.slug, text: q.title });
+    link.addEventListener("click", (e) => { e.preventDefault(); location.hash = href; route(); window.scrollTo(0, 0); });
+    ul.append(el("li", { class: `sis-${q.system.slug}` },
+      el("h2", { class: "termo-nome" }, link),
+      el("p", { class: "meta" }, el("span", { class: "chip-sistema", text: q.system.name }),
+        ` · ${q.question_count} perguntas · aprovação a partir de ${q.pass_percent}%`, q.origin === "instituicao" ? " · da sua instituição" : ""),
+      el("p", { class: "previa", text: q.description }),
+      q.lesson ? el("p", { class: "meta" }, "Aula relacionada: ", el("a", { href: `aulas.html#/aula/${encodeURIComponent(q.lesson.slug)}`, text: q.lesson.title })) : null,
+      resumoMeu(q)));
+  }
+  $("contagem").textContent = items.length ? `${items.length} ${items.length === 1 ? "quiz" : "quizzes"}.` : "Nenhum quiz encontrado para este filtro.";
+}
+
+// ------------------------------------------------------------------- quiz
+const embaralhar = (lista) => {
+  const a = [...lista];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+};
+
+// Na versão estática (GitHub Pages) as respostas vêm junto dos dados e a correção acontece no navegador, só para praticar.
+function corrigirLocal(quiz, respostas) {
+  let pontos = 0;
+  const questions = quiz.questions.map((q) => {
+    const marcadas = respostas[String(q.id)] || [];
+    const certas = [...q.correct].sort((x, y) => x - y);
+    const ok = marcadas.length > 0 && marcadas.length === certas.length && certas.every((id) => marcadas.includes(id));
+    if (ok) pontos++;
+    return { id: q.id, correct: ok, blank: !marcadas.length, chosen: [...marcadas].sort((x, y) => x - y), right: certas, explanation: q.explanation, term: q.term };
+  });
+  const percent = Math.round((100 * pontos) / quiz.questions.length);
+  return { summary: { score: pontos, max: quiz.questions.length, percent, passed: percent >= quiz.pass_percent, pass_percent: quiz.pass_percent, saved: false,
+    not_saved_reason: "Nesta versão de demonstração o resultado não é guardado. Você pode praticar à vontade." }, questions };
+}
+
+async function corrigir(quiz, respostas) {
+  if (ESTATICO) return corrigirLocal(quiz, respostas);
+  const r = await enviar(`api/quizzes/${encodeURIComponent(quiz.slug)}/responder`, { respostas });
+  if (!r.ok) throw new Error(r.erro);
+  return r.dados;
+}
+
+function pergunta(q, indice, total) {
+  const tipo = q.kind === "multipla" ? "checkbox" : "radio";
+  const opcoes = q.kind === "verdadeiro_falso" ? q.options : embaralhar(q.options);
+  const fs = el("fieldset", { class: "pergunta", "data-id": String(q.id) },
+    el("legend", {}, el("span", { class: "num-pergunta", text: `Pergunta ${indice} de ${total}` }), el("span", { class: "tipo-pergunta", text: q.kind_label }), el("span", { class: "enunciado", text: q.prompt })));
+  for (const o of opcoes) {
+    const id = `q${q.id}-o${o.id}`;
+    const input = el("input", { type: tipo, name: `q${q.id}`, id, value: String(o.id) });
+    fs.append(el("div", { class: "opcao" }, input, el("label", { for: id, text: o.text })));
+  }
+  return fs;
+}
+
+function lerRespostas(form, quiz) {
+  const out = {};
+  for (const q of quiz.questions) {
+    const marcadas = [...form.querySelectorAll(`input[name="q${q.id}"]:checked`)].map((i) => Number(i.value));
+    if (marcadas.length) out[String(q.id)] = marcadas;
+  }
+  return out;
+}
+
+function mostrarResultado(box, quiz, res) {
+  const s = res.summary;
+  const sel = el("section", { class: `resultado ${s.passed ? "aprovado" : "reprovado"}`, "aria-labelledby": "h-resultado" },
+    el("h2", { id: "h-resultado", tabindex: "-1", text: `${s.passed ? "✓ Aprovado" : "✗ Ainda não foi desta vez"}: ${s.score} de ${s.max} (${s.percent}%)` }),
+    el("p", { text: `A nota de aprovação é ${s.pass_percent}%. ${s.passed ? "Muito bem!" : "Revise os termos indicados abaixo e tente de novo, sem pressa."}` }),
+    el("p", { class: s.saved ? "ok" : "ajuda", text: s.saved ? "Seu resultado foi guardado no seu painel." : s.not_saved_reason }));
+  const detalhe = el("ol", { class: "correcao" });
+  const textoOpcao = (q, id) => q.options.find((o) => o.id === id)?.text;
+  quiz.questions.forEach((q, i) => {
+    const r = res.questions.find((x) => x.id === q.id);
+    const marca = r.blank ? "– Em branco" : r.correct ? "✓ Acertou" : "✗ Errou";
+    const item = el("li", { class: r.correct ? "certa" : "errada" },
+      el("h3", {}, el("span", { class: "marca", text: marca }), ` — Pergunta ${i + 1}`), el("p", { class: "enunciado", text: q.prompt }),
+      el("p", {}, el("strong", { text: "Sua resposta: " }), r.chosen.length ? r.chosen.map((id) => textoOpcao(q, id)).join("; ") : "nenhuma"),
+      r.correct ? null : el("p", {}, el("strong", { text: "Resposta correta: " }), r.right.map((id) => textoOpcao(q, id)).join("; ")),
+      el("p", { class: "explicacao", text: r.explanation }));
+    if (r.term) item.append(el("p", {}, "Revise o termo: ", el("a", { href: `glossario.html#/termo/${encodeURIComponent(r.term.slug)}`, text: r.term.name })));
+    detalhe.append(item);
+  });
+  const acoes = el("p", { class: "acoes-quiz" });
+  const outra = el("button", { type: "button", class: "botao", id: "btn-refazer", text: "Tentar de novo" });
+  outra.addEventListener("click", () => abrirQuiz(quiz.slug));
+  acoes.append(outra, " ", el("a", { class: "botao secundario", href: "#/", id: "btn-lista", text: "Voltar aos quizzes" }));
+  if (quiz.lesson) acoes.append(" ", el("a", { class: "botao secundario", href: `aulas.html#/aula/${encodeURIComponent(quiz.lesson.slug)}`, text: "Rever a videoaula" }));
+  box.replaceChildren(sel, detalhe, acoes);
+  box.hidden = false;
+  $("h-resultado").focus();
+  if (s.saved) historico(quiz).then((h) => { if (h) { $("quiz").querySelector("details.dados")?.remove(); acoes.after(h); } });
+  announce(`${s.passed ? "Aprovado" : "Não aprovado"}: ${s.score} de ${s.max} respostas certas.`);
+}
+
+async function historico(quiz) {
+  if (ESTATICO || !state.user || state.user.perfil !== "estudante") return null;
+  const r = await fetch(`api/quizzes/${encodeURIComponent(quiz.slug)}/tentativas`);
+  if (!r.ok) return null;
+  const itens = await r.json();
+  if (!itens.length) return null;
+  const quando = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const tabela = el("table", { class: "tabela" }, el("caption", { text: "Suas tentativas anteriores" }),
+    el("thead", {}, el("tr", {}, ...["Data", "Pontos", "Resultado"].map((h) => el("th", { scope: "col", text: h })))),
+    el("tbody", {}, ...itens.map((t) => el("tr", {}, el("td", { text: quando(t.at) }), el("td", { text: `${t.score}/${t.max} (${t.percent}%)` }), el("td", { text: t.passed ? "✓ aprovado" : "não aprovado" })))));
+  return el("details", { class: "dados" }, el("summary", { text: `Ver suas tentativas anteriores (${itens.length})` }), el("div", { class: "rolagem" }, tabela));
+}
+
+async function abrirQuiz(slug) {
+  $("vista-lista").hidden = true;
+  $("vista-quiz").hidden = false;
+  const box = $("quiz");
+  box.replaceChildren(el("p", { text: "Carregando o quiz…" }));
+  let quiz;
+  try {
+    quiz = await api(`/api/quizzes/${encodeURIComponent(slug)}`);
+  } catch {
+    box.replaceChildren(el("h1", { text: "Quiz não encontrado" }), el("p", { text: "Não encontramos esse quiz. Volte à lista e tente de novo." }));
+    return;
+  }
+  document.title = `${quiz.title} — Quizzes — AnatomiLibras`;
+  box.className = `sis-${quiz.system.slug} sis-card`;
+  const titulo = el("h1", { tabindex: "-1", text: quiz.title });
+  const total = quiz.questions.length;
+  const form = el("form", { id: "quiz-form", novalidate: true });
+  const perguntas = quiz.shuffle ? embaralhar(quiz.questions) : quiz.questions;
+  perguntas.forEach((q, i) => form.append(pergunta(q, i + 1, total)));
+  const contador = el("p", { id: "contador", class: "ajuda", role: "status" });
+  const enviarBtn = el("button", { type: "submit", class: "botao", id: "btn-corrigir", text: "Corrigir minhas respostas", disabled: true });
+  const resultado = el("div", { id: "resultado", hidden: true });
+  const atualizar = () => {
+    const feitas = Object.keys(lerRespostas(form, quiz)).length;
+    contador.textContent = feitas === total ? `Todas as ${total} perguntas respondidas. Você pode corrigir.` : `${feitas} de ${total} perguntas respondidas. Responda todas para corrigir.`;
+    enviarBtn.disabled = feitas !== total;
+  };
+  form.addEventListener("change", atualizar);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    enviarBtn.disabled = true;
+    try {
+      const res = await corrigir(quiz, lerRespostas(form, quiz));
+      form.hidden = true;
+      mostrarResultado(resultado, { ...quiz, questions: quiz.questions }, res);
+      const q = state.quizzes.find((x) => x.slug === quiz.slug);
+      if (q && res.summary.saved) { q.mine = null; api("/api/quizzes").then((l) => { state.quizzes = l; renderList(); }).catch(() => {}); }
+    } catch (err) {
+      contador.textContent = `Não foi possível corrigir: ${err.message}`;
+      enviarBtn.disabled = false;
+    }
+  });
+  form.append(contador, el("p", {}, enviarBtn));
+  box.replaceChildren(titulo,
+    el("p", { class: "sistema-nome" }, el("span", { class: "chip-sistema", text: quiz.system.name }), ` · ${total} perguntas · aprovação a partir de ${quiz.pass_percent}% · sem limite de tempo`),
+    el("p", { text: quiz.description }),
+    quiz.shuffle ? el("p", { class: "ajuda", text: "A ordem das perguntas e das opções muda a cada tentativa." }) : null);
+  if (!ESTATICO && !state.user) {
+    box.append(el("p", { class: "aviso" }, "Você pode praticar sem conta, mas o resultado só é guardado para estudantes conectados. ", el("a", { href: "entrar.html", text: "Entrar" }), "."));
+  }
+  if (ESTATICO) box.append(el("p", { class: "aviso", text: "Versão de demonstração: a correção acontece no seu navegador e o resultado não é guardado." }));
+  box.append(form, resultado);
+  const hist = await historico(quiz);
+  if (hist) box.append(hist);
+  atualizar();
+  titulo.focus({ preventScroll: false });
+  announce(`${quiz.title}. ${total} perguntas.`);
+}
+
+// ------------------------------------------------------------------- rotas
+function route() {
+  const m = location.hash.match(/^#\/quiz\/([^/]+)/);
+  if (m) {
+    state.lastOpened = decodeURIComponent(m[1]);
+    abrirQuiz(state.lastOpened);
+    return;
+  }
+  $("vista-quiz").hidden = true;
+  $("vista-lista").hidden = false;
+  document.title = "Quizzes — AnatomiLibras";
+  if (state.lastOpened) $("quizzes").querySelector(`a[data-slug="${CSS.escape(state.lastOpened)}"]`)?.focus();
+}
+
+$("form-busca").addEventListener("submit", (e) => e.preventDefault());
+$("filtro-sistema").addEventListener("change", (e) => { state.system = e.target.value; renderList(); });
+window.addEventListener("hashchange", route);
+window.addEventListener("popstate", route);
+
+(async function init() {
+  try {
+    state.user = await quemSou();
+    [state.quizzes, state.systems] = await Promise.all([api("/api/quizzes"), api("/api/systems")]);
+  } catch {
+    $("contagem").textContent = "Não foi possível carregar os quizzes. Atualize a página.";
+    return;
+  }
+  const aviso = $("aviso-conta");
+  if (!ESTATICO && !state.user) {
+    aviso.hidden = false;
+    aviso.replaceChildren("Você pode praticar sem conta. Para guardar seus resultados e acompanhar a evolução, ", el("a", { href: "entrar.html", text: "entre como estudante" }), ".");
+  } else if (ESTATICO) {
+    aviso.hidden = false;
+    aviso.textContent = "Versão de demonstração: a correção acontece no seu navegador e os resultados não são guardados.";
+  }
+  const comQuiz = new Set(state.quizzes.map((q) => q.system.slug));
+  for (const s of state.systems) if (comQuiz.has(s.slug)) $("filtro-sistema").append(el("option", { value: s.slug, text: s.name }));
+  renderList();
+  route();
+})();

@@ -3,8 +3,8 @@
 Plataforma web educacional que integra o ensino de Anatomia Humana à Língua Brasileira de Sinais (LIBRAS),
 para dar autonomia a estudantes surdos no ensino superior da área da saúde.
 
-**Estado atual:** Sprint 5 (painéis e gestão), Sprint 3 (atlas anatômico 3D) e Sprint 2 (glossário em LIBRAS). Veja o [changelog](CHANGELOG.md) e as
-release notes de cada sprint: [Sprint 2](docs/release-notes/sprint-2.md) · [Sprint 3](docs/release-notes/sprint-3.md) · [Sprint 5](docs/release-notes/sprint-5.md). Toda sprint publica suas release notes em `docs/release-notes/`.
+**Estado atual:** Sprint 4 (videoaulas e quizzes), Sprint 5 (painéis e gestão), Sprint 3 (atlas anatômico 3D) e Sprint 2 (glossário em LIBRAS). Veja o [changelog](CHANGELOG.md) e as
+release notes de cada sprint: [Sprint 2](docs/release-notes/sprint-2.md) · [Sprint 3](docs/release-notes/sprint-3.md) · [Sprint 4](docs/release-notes/sprint-4.md) · [Sprint 5](docs/release-notes/sprint-5.md). Toda sprint publica suas release notes em `docs/release-notes/`.
 
 **Demonstração online:** https://ilaa9.github.io/AnatomiLibras/ (versão estática, somente leitura).
 
@@ -60,6 +60,8 @@ Fontes Nunito e Fredoka: SIL Open Font License 1.1 (`backend/static/fonts/`).
 backend/
   app.py            API REST (Flask) e servidor dos arquivos estáticos
   contas.py         contas, perfis, painéis, gestão institucional e feedback (Sprint 5)
+  aulas.py          videoaulas, quizzes, progresso, gestão de conteúdo e análise para o professor (Sprint 4)
+  aulas_data.py     6 videoaulas e 36 perguntas de partida (conteúdo a revisar por professor de Anatomia)
   manage.py         comandos do operador: instituição, administrador, dados de demonstração
   demo.py           dados FICTÍCIOS de demonstração
   glossary.py       glossário em LIBRAS: consulta pública, gestão, uploads, validação e histórico

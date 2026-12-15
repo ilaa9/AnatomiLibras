@@ -1,0 +1,930 @@
+"""Sprint 4: videoaulas e quizzes.
+
+Regras do produto:
+- A videoaula tem DUAS trilhas separadas: o vídeo da aula (com legendas e transcrição) e a janela de LIBRAS.
+  Nenhum sinal é gerado ou traduzido automaticamente. A janela de LIBRAS segue as regras do glossário:
+  "demonstração" não é sinal, "provisório" avisa que falta validação e "validado" exige nome e perfil de quem validou
+  (pessoa surda e/ou especialista em LIBRAS). Só o administrador institucional registra uma validação.
+- Conteúdo com instituição vazia é da plataforma (somente leitura). Professores e administradores criam conteúdo da
+  própria instituição; o professor só edita o que ele mesmo criou, o administrador edita tudo da instituição.
+- Quizzes são corrigidos no servidor: as respostas certas só aparecem depois do envio. Visitantes podem praticar;
+  só o resultado de estudantes conectados é guardado e alimenta os painéis.
+"""
+import json
+import os
+import uuid
+
+from flask import Blueprint, current_app, jsonify, request
+
+from . import aulas_data, contas, glossary
+from .atlas_data import slugify
+from .contas import fail, iso, need_user, now, text
+from .db import get_db
+
+bp = Blueprint("aulas", __name__)
+
+LEVELS = {"introdutorio": "Introdutório", "intermediario": "Intermediário", "avancado": "Avançado"}
+VIDEO_LABELS = {
+    "sem_video": "Vídeo da aula ainda não disponível",
+    "demonstracao": "Vídeo de demonstração (não é uma aula gravada nem tem sinais em LIBRAS)",
+    "publicado": "Videoaula publicada",
+}
+LIBRAS_LABELS = {
+    "sem_video": "Janela de LIBRAS ainda não gravada",
+    "demonstracao": "Vídeo de demonstração (não é um sinal em LIBRAS)",
+    "provisorio": "Janela de LIBRAS provisória, aguardando validação",
+    "validado": "Janela de LIBRAS validada por pessoas surdas e especialistas",
+}
+KINDS = {"unica": "Escolha uma resposta", "multipla": "Marque todas as corretas", "verdadeiro_falso": "Verdadeiro ou falso"}
+MAX_VTT = 512 * 1024
+MAX_CHAPTERS, MAX_OBJECTIVES, MAX_LESSON_TERMS = 20, 8, 30
+MAX_QUESTIONS, MAX_OPTIONS = 60, 8
+
+
+@bp.before_request
+def guard():
+    return contas.csrf_guard()
+
+
+# --------------------------------------------------------------- utilidades
+def _int(data, key, label, lo, hi, default=None):
+    v = data.get(key, default)
+    if v is None:
+        fail(f"Informe {label}.")
+    if isinstance(v, bool) or not isinstance(v, int) or not (lo <= v <= hi):
+        fail(f"{label[0].upper() + label[1:]} deve ser um número inteiro de {lo} a {hi}.")
+    return v
+
+
+def _bool(data, key, default=False):
+    v = data.get(key, default)
+    if not isinstance(v, bool):
+        fail(f"O campo {key} deve ser verdadeiro ou falso.")
+    return v
+
+
+def _strings(data, key, label, lo, hi, item_lo, item_hi, required=True):
+    v = data.get(key, [])
+    if not isinstance(v, list) or len(v) > hi or (required and len(v) < lo):
+        fail(f"Informe {label} (de {lo} a {hi} itens).")
+    out = []
+    for item in v:
+        if not isinstance(item, str) or not (item_lo <= len(item.strip()) <= item_hi):
+            fail(f"Cada item de {label} deve ter de {item_lo} a {item_hi} caracteres.")
+        out.append(item.strip())
+    return out
+
+
+def _system(conn, slug):
+    row = conn.execute("SELECT id, slug, name_pt FROM systems WHERE slug = ?", (slug,)).fetchone()
+    if row is None:
+        fail("Sistema do corpo desconhecido.", 422)
+    return row
+
+
+def _unique_slug(conn, table, base):
+    base = slugify(base)[:60] or "conteudo"
+    slug, n = base, 2
+    while conn.execute(f"SELECT 1 FROM {table} WHERE slug = ?", (slug,)).fetchone():
+        slug, n = f"{base}-{n}", n + 1
+    return slug
+
+
+def _scope(u, alias, drafts=False):
+    """Trecho de SQL com o que a pessoa pode ver: conteúdo da plataforma e o da própria instituição."""
+    pub = "" if drafts else f"{alias}.published = 1 AND "
+    if u is None:
+        return f"{pub}{alias}.institution_id IS NULL", []
+    return f"{pub}({alias}.institution_id IS NULL OR {alias}.institution_id = ?)", [u["institution_id"]]
+
+
+def _origin(row):
+    return "plataforma" if row["institution_id"] is None else "instituicao"
+
+
+def _can_edit(row, u):
+    if row["institution_id"] is None or row["institution_id"] != u["institution_id"]:
+        return False
+    return u["role"] == "administrador" or row["author_id"] == u["id"]
+
+
+def _stamp(sec):
+    sec = int(sec)
+    return f"{sec // 60}:{sec % 60:02d}"
+
+
+# ---------------------------------------------------------------- videoaulas
+def _lesson_row(conn, slug, u, drafts=False):
+    clause, args = _scope(u, "l", drafts)
+    row = conn.execute(
+        f"""SELECT l.*, s.slug AS system_slug, s.name_pt AS system_name
+            FROM lessons l JOIN systems s ON s.id = l.system_id WHERE l.slug = ? AND {clause}""", [slug, *args]).fetchone()
+    if row is None:
+        fail("Videoaula não encontrada.", 404)
+    return row
+
+
+def _libras_payload(row):
+    status = row["libras_status"]
+    return {
+        "status": status, "label": LIBRAS_LABELS[status], "video_url": row["libras_url"],
+        "validated_by": row["libras_validated_by"],
+        "validator_profile": row["libras_validator_profile"],
+        "validator_label": glossary.PROFILE_LABELS.get(row["libras_validator_profile"]),
+        "validated_at": row["libras_validated_at"],
+    }
+
+
+def _video_payload(row):
+    return {"status": row["video_status"], "label": VIDEO_LABELS[row["video_status"]], "video_url": row["video_url"],
+            "captions_url": row["captions_url"]}
+
+
+def _quiz_of_lesson(conn, lesson_id, u):
+    clause, args = _scope(u, "q")
+    return conn.execute(f"SELECT q.slug, q.title FROM quizzes q WHERE q.lesson_id = ? AND {clause} ORDER BY q.id LIMIT 1",
+                        [lesson_id, *args]).fetchone()
+
+
+def _progress(conn, u, lesson_id):
+    if u is None or u["role"] != "estudante":
+        return None
+    r = conn.execute("SELECT position_s, completed_at, updated_at FROM lesson_progress WHERE user_id = ? AND lesson_id = ?",
+                     (u["id"], lesson_id)).fetchone()
+    if r is None:
+        return {"posicao_s": 0, "concluida": False, "concluida_em": None}
+    return {"posicao_s": r["position_s"], "concluida": r["completed_at"] is not None, "concluida_em": r["completed_at"]}
+
+
+def lesson_summary(conn, row, u):
+    quiz = _quiz_of_lesson(conn, row["id"], u)
+    return {
+        "slug": row["slug"], "title": row["title"], "summary": row["summary"],
+        "system": {"slug": row["system_slug"], "name": row["system_name"]},
+        "level": row["level"], "level_label": LEVELS[row["level"]], "duration_min": row["duration_min"],
+        "video": _video_payload(row), "libras": _libras_payload(row),
+        "has_captions": bool(row["captions_url"]), "quiz": quiz["slug"] if quiz else None,
+        "chapters": conn.execute("SELECT COUNT(*) FROM lesson_chapters WHERE lesson_id = ?", (row["id"],)).fetchone()[0],
+        "origin": _origin(row), "progress": _progress(conn, u, row["id"]),
+    }
+
+
+def lesson_detail(conn, slug, u, drafts=False):
+    row = _lesson_row(conn, slug, u, drafts)
+    out = lesson_summary(conn, row, u)
+    out["objectives"] = json.loads(row["objectives"])
+    out["transcript"] = row["transcript"]
+    out["chapters"] = [
+        {"position": c["position"], "title": c["title"], "start_s": c["start_s"], "start_label": _stamp(c["start_s"]), "text": c["body"]}
+        for c in conn.execute("SELECT * FROM lesson_chapters WHERE lesson_id = ? ORDER BY position", (row["id"],))]
+    out["terms"] = [
+        {"slug": t["slug"], "name": t["name_pt"], "sign_status": t["sign_status"], "sign_label": glossary.SIGN_LABELS[t["sign_status"]]}
+        for t in conn.execute(
+            """SELECT t.slug, t.name_pt, t.sign_status FROM lesson_terms lt JOIN terms t ON t.id = lt.term_id
+               WHERE lt.lesson_id = ? ORDER BY t.name_pt COLLATE NOCASE""", (row["id"],))]
+    quiz = _quiz_of_lesson(conn, row["id"], u)
+    out["quiz"] = {"slug": quiz["slug"], "title": quiz["title"]} if quiz else None
+    return out
+
+
+def list_lessons(conn, u):
+    clause, args = _scope(u, "l")
+    rows = conn.execute(
+        f"""SELECT l.*, s.slug AS system_slug, s.name_pt AS system_name FROM lessons l JOIN systems s ON s.id = l.system_id
+            WHERE {clause} ORDER BY s.position, l.id""", args).fetchall()
+    return [lesson_summary(conn, r, u) for r in rows]
+
+
+@bp.get("/api/aulas")
+def api_lessons():
+    return jsonify(list_lessons(get_db(), contas.current_user()))
+
+
+@bp.get("/api/aulas/<slug>")
+def api_lesson(slug):
+    return jsonify(lesson_detail(get_db(), slug, contas.current_user()))
+
+
+@bp.post("/api/aulas/<slug>/progresso")
+def api_progress(slug):
+    u = need_user("estudante")
+    conn = get_db()
+    row = _lesson_row(conn, slug, u)
+    data = contas.body()
+    pos = _int(data, "posicao_s", "a posição do vídeo", 0, 86400, 0)
+    old = conn.execute("SELECT completed_at FROM lesson_progress WHERE user_id = ? AND lesson_id = ?", (u["id"], row["id"])).fetchone()
+    done = old["completed_at"] if old else None
+    if "concluida" in data:
+        flag = _bool(data, "concluida")
+        done = (done or iso(now())) if flag else None
+    conn.execute(
+        """INSERT INTO lesson_progress (user_id, lesson_id, position_s, completed_at, updated_at) VALUES (?,?,?,?,?)
+           ON CONFLICT(user_id, lesson_id) DO UPDATE SET position_s = excluded.position_s,
+               completed_at = excluded.completed_at, updated_at = excluded.updated_at""",
+        (u["id"], row["id"], pos, done, iso(now())))
+    conn.commit()
+    return jsonify(_progress(conn, u, row["id"]))
+
+
+# -------------------------------------------------------------------- quizzes
+def _quiz_row(conn, slug, u, drafts=False):
+    clause, args = _scope(u, "q", drafts)
+    row = conn.execute(
+        f"""SELECT q.*, s.slug AS system_slug, s.name_pt AS system_name, l.slug AS lesson_slug, l.title AS lesson_title
+            FROM quizzes q JOIN systems s ON s.id = q.system_id LEFT JOIN lessons l ON l.id = q.lesson_id
+            WHERE q.slug = ? AND {clause}""", [slug, *args]).fetchone()
+    if row is None:
+        fail("Quiz não encontrado.", 404)
+    return row
+
+
+def _questions(conn, quiz_id):
+    qs = conn.execute(
+        """SELECT qu.*, t.slug AS term_slug, t.name_pt AS term_name FROM questions qu LEFT JOIN terms t ON t.id = qu.term_id
+           WHERE qu.quiz_id = ? ORDER BY qu.position, qu.id""", (quiz_id,)).fetchall()
+    out = []
+    for q in qs:
+        opts = conn.execute("SELECT id, text, is_correct FROM options WHERE question_id = ? ORDER BY position, id", (q["id"],)).fetchall()
+        out.append((q, opts))
+    return out
+
+
+def quiz_summary(conn, row, u):
+    out = {
+        "slug": row["slug"], "title": row["title"], "description": row["description"],
+        "system": {"slug": row["system_slug"], "name": row["system_name"]},
+        "lesson": {"slug": row["lesson_slug"], "title": row["lesson_title"]} if row["lesson_slug"] else None,
+        "pass_percent": row["pass_percent"], "shuffle": bool(row["shuffle"]), "origin": _origin(row),
+        "question_count": conn.execute("SELECT COUNT(*) FROM questions WHERE quiz_id = ?", (row["id"],)).fetchone()[0],
+        "mine": None,
+    }
+    if u is not None and u["role"] == "estudante":
+        r = conn.execute("SELECT COUNT(*) AS n, MAX(100 * score / max_score) AS best, MAX(passed) AS passed FROM attempts WHERE user_id = ? AND quiz_id = ?",
+                         (u["id"], row["id"])).fetchone()
+        out["mine"] = {"attempts": r["n"], "best_percent": r["best"], "passed": bool(r["passed"])} if r["n"] else {"attempts": 0, "best_percent": None, "passed": False}
+    return out
+
+
+def quiz_detail(conn, slug, u, with_answers=False, drafts=False):
+    """Perguntas do quiz. As respostas certas só saem com with_answers (exportação estática e edição)."""
+    row = _quiz_row(conn, slug, u, drafts)
+    out = quiz_summary(conn, row, u)
+    out["questions"] = []
+    for q, opts in _questions(conn, row["id"]):
+        item = {"id": q["id"], "kind": q["kind"], "kind_label": KINDS[q["kind"]], "prompt": q["prompt"],
+                "options": [{"id": o["id"], "text": o["text"]} for o in opts]}
+        if with_answers:
+            item["correct"] = [o["id"] for o in opts if o["is_correct"]]
+            item["explanation"] = q["explanation"]
+            item["term"] = {"slug": q["term_slug"], "name": q["term_name"]} if q["term_slug"] else None
+        out["questions"].append(item)
+    return out
+
+
+def grade(conn, row, answers):
+    """Corrige as respostas. Cada pergunta vale 1 ponto, tudo ou nada (sem pontos parciais)."""
+    if not isinstance(answers, dict):
+        fail("Envie as respostas em 'respostas': {id da pergunta: [ids das opções]}.", 422)
+    questions = _questions(conn, row["id"])
+    by_id = {str(q["id"]): (q, opts) for q, opts in questions}
+    for key in answers:
+        if key not in by_id:
+            fail("Há resposta para uma pergunta que não pertence a este quiz.", 422)
+    detail, score = [], 0
+    for q, opts in questions:
+        chosen = answers.get(str(q["id"]), [])
+        if not isinstance(chosen, list) or any(isinstance(c, bool) or not isinstance(c, int) for c in chosen):
+            fail("As opções escolhidas devem ser uma lista de números.", 422)
+        valid = {o["id"] for o in opts}
+        if not set(chosen) <= valid:
+            fail("Há opção escolhida que não pertence à pergunta.", 422)
+        correct = {o["id"] for o in opts if o["is_correct"]}
+        if q["kind"] != "multipla" and len(chosen) > 1:
+            fail("Esta pergunta aceita só uma opção.", 422)
+        ok = bool(chosen) and set(chosen) == correct
+        score += ok
+        detail.append({
+            "id": q["id"], "correct": ok, "blank": not chosen, "chosen": sorted(set(chosen)), "right": sorted(correct),
+            "explanation": q["explanation"],
+            "term": {"slug": q["term_slug"], "name": q["term_name"]} if q["term_slug"] else None,
+        })
+    return score, len(questions), detail
+
+
+@bp.get("/api/quizzes")
+def api_quizzes():
+    conn, u = get_db(), contas.current_user()
+    clause, args = _scope(u, "q")
+    rows = conn.execute(
+        f"""SELECT q.*, s.slug AS system_slug, s.name_pt AS system_name, l.slug AS lesson_slug, l.title AS lesson_title
+            FROM quizzes q JOIN systems s ON s.id = q.system_id LEFT JOIN lessons l ON l.id = q.lesson_id
+            WHERE {clause} ORDER BY s.position, q.id""", args).fetchall()
+    return jsonify([quiz_summary(conn, r, u) for r in rows])
+
+
+@bp.get("/api/quizzes/<slug>")
+def api_quiz(slug):
+    return jsonify(quiz_detail(get_db(), slug, contas.current_user()))
+
+
+@bp.post("/api/quizzes/<slug>/responder")
+def api_answer(slug):
+    conn, u = get_db(), contas.current_user()
+    row = _quiz_row(conn, slug, u)
+    data = contas.body()
+    score, top, detail = grade(conn, row, data.get("respostas"))
+    if top == 0:
+        fail("Este quiz ainda não tem perguntas.", 409)
+    percent = round(100 * score / top)
+    passed = percent >= row["pass_percent"]
+    saved, reason = False, None
+    if u is None:
+        reason = "Entre na sua conta de estudante para guardar o resultado. Você pode praticar à vontade sem conta."
+    elif u["role"] != "estudante":
+        reason = "Resultado não guardado: só estudantes têm o desempenho registrado. Você está vendo a correção como pré-visualização."
+    else:
+        answers = json.dumps([{"q": d["id"], "ok": d["correct"]} for d in detail], separators=(",", ":"))
+        cur = conn.execute("INSERT INTO attempts (user_id, quiz_id, score, max_score, passed, answers, at) VALUES (?,?,?,?,?,?,?)",
+                           (u["id"], row["id"], score, top, int(passed), answers, iso(now())))
+        conn.execute("INSERT INTO results (user_id, activity, theme, score, max_score, at) VALUES (?,?,?,?,?,?)",
+                     (u["id"], row["title"][:120], row["system_slug"], score, top, iso(now())))
+        conn.commit()
+        saved = True
+    return jsonify(
+        summary={"score": score, "max": top, "percent": percent, "passed": passed, "pass_percent": row["pass_percent"],
+                 "saved": saved, "not_saved_reason": reason},
+        questions=detail), 200
+
+
+@bp.get("/api/quizzes/<slug>/tentativas")
+def api_attempts(slug):
+    u = need_user("estudante")
+    conn = get_db()
+    row = _quiz_row(conn, slug, u)
+    rows = conn.execute("SELECT * FROM attempts WHERE user_id = ? AND quiz_id = ? ORDER BY at DESC, id DESC LIMIT 20", (u["id"], row["id"]))
+    return jsonify([{"id": r["id"], "score": r["score"], "max": r["max_score"], "percent": round(100 * r["score"] / r["max_score"]),
+                     "passed": bool(r["passed"]), "at": r["at"]} for r in rows])
+
+
+# -------------------------------------------------------- gestão (professor/admin)
+def staff():
+    return need_user("professor", "administrador")
+
+
+def _editable_lesson(conn, slug, u):
+    row = conn.execute("SELECT * FROM lessons WHERE slug = ?", (slug,)).fetchone()
+    visible = row is not None and (row["institution_id"] is None or row["institution_id"] == u["institution_id"])
+    if not visible:
+        fail("Videoaula não encontrada.", 404)
+    if row["institution_id"] is None:
+        fail("O conteúdo da plataforma é somente leitura.", 403)
+    if not _can_edit(row, u):
+        fail("Você só pode editar as videoaulas que criou. O administrador edita todas da instituição.", 403)
+    return row
+
+
+def _editable_quiz(conn, slug, u):
+    row = conn.execute("SELECT * FROM quizzes WHERE slug = ?", (slug,)).fetchone()
+    visible = row is not None and (row["institution_id"] is None or row["institution_id"] == u["institution_id"])
+    if not visible:
+        fail("Quiz não encontrado.", 404)
+    if row["institution_id"] is None:
+        fail("O conteúdo da plataforma é somente leitura.", 403)
+    if not _can_edit(row, u):
+        fail("Você só pode editar os quizzes que criou. O administrador edita todos da instituição.", 403)
+    return row
+
+
+def _parse_lesson(conn, data):
+    title = text(data, "titulo", "o título", 3, 140)
+    summary = text(data, "resumo", "o resumo", 10, 600)
+    system = _system(conn, data.get("sistema"))
+    level = data.get("nivel", "introdutorio")
+    if level not in LEVELS:
+        fail("Nível inválido: use introdutorio, intermediario ou avancado.", 422)
+    minutes = _int(data, "duracao_min", "a duração em minutos", 1, 240, 5)
+    objectives = _strings(data, "objetivos", "os objetivos de aprendizagem", 1, MAX_OBJECTIVES, 3, 200)
+    raw = data.get("capitulos")
+    if not isinstance(raw, list) or not (1 <= len(raw) <= MAX_CHAPTERS):
+        fail(f"Informe de 1 a {MAX_CHAPTERS} capítulos.")
+    chapters, last = [], 0
+    for c in raw:
+        if not isinstance(c, dict):
+            fail("Cada capítulo deve ter título, texto e início.")
+        start = _int(c, "inicio_s", "o início do capítulo (em segundos)", 0, 86400, 0)
+        if start < last:
+            fail("Os inícios dos capítulos devem estar em ordem crescente.", 422)
+        last = start
+        chapters.append((text(c, "titulo", "o título do capítulo", 2, 120), text(c, "texto", "o texto do capítulo", 5, 2000), start))
+    terms = data.get("termos", [])
+    if not isinstance(terms, list) or len(terms) > MAX_LESSON_TERMS or not all(isinstance(t, str) for t in terms):
+        fail("Os termos devem ser uma lista de códigos do glossário.")
+    term_ids = []
+    for slug in dict.fromkeys(terms):
+        r = conn.execute("SELECT id FROM terms WHERE slug = ?", (slug,)).fetchone()
+        if r is None:
+            fail(f"Termo do glossário não encontrado: {slug}.", 422)
+        term_ids.append(r["id"])
+    transcript = text(data, "transcricao", "a transcrição", 5, 20000, required=False) or aulas_data.transcript([(t, b) for t, b, _ in chapters])
+    return {"title": title, "summary": summary, "system_id": system["id"], "level": level, "minutes": minutes,
+            "objectives": objectives, "chapters": chapters, "term_ids": term_ids, "transcript": transcript,
+            "published": _bool(data, "publicada", False)}
+
+
+def _save_children(conn, lesson_id, p):
+    conn.execute("DELETE FROM lesson_chapters WHERE lesson_id = ?", (lesson_id,))
+    conn.execute("DELETE FROM lesson_terms WHERE lesson_id = ?", (lesson_id,))
+    for i, (t, b, s) in enumerate(p["chapters"], 1):
+        conn.execute("INSERT INTO lesson_chapters (lesson_id, position, title, start_s, body) VALUES (?,?,?,?,?)", (lesson_id, i, t, s, b))
+    for tid in p["term_ids"]:
+        conn.execute("INSERT INTO lesson_terms (lesson_id, term_id) VALUES (?,?)", (lesson_id, tid))
+
+
+def _staff_lesson(conn, row, u):
+    out = lesson_detail(conn, row["slug"], u, drafts=True)
+    out["published"] = bool(row["published"])
+    out["can_edit"] = _can_edit(row, u)
+    return out
+
+
+@bp.get("/api/conteudo/aulas")
+def manage_lessons():
+    u, conn = staff(), get_db()
+    clause, args = _scope(u, "l", drafts=True)
+    rows = conn.execute(
+        f"""SELECT l.*, s.slug AS system_slug, s.name_pt AS system_name FROM lessons l JOIN systems s ON s.id = l.system_id
+            WHERE {clause} ORDER BY l.institution_id IS NOT NULL DESC, l.id DESC""", args).fetchall()
+    return jsonify([{**lesson_summary(conn, r, u), "published": bool(r["published"]), "can_edit": _can_edit(r, u)} for r in rows])
+
+
+@bp.post("/api/conteudo/aulas")
+def create_lesson():
+    u, conn = staff(), get_db()
+    p = _parse_lesson(conn, contas.body())
+    slug = _unique_slug(conn, "lessons", p["title"])
+    stamp = iso(now())
+    cur = conn.execute(
+        """INSERT INTO lessons (slug, title, summary, system_id, level, duration_min, objectives, transcript, institution_id,
+                                author_id, published, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (slug, p["title"], p["summary"], p["system_id"], p["level"], p["minutes"], json.dumps(p["objectives"], ensure_ascii=False),
+         p["transcript"], u["institution_id"], u["id"], int(p["published"]), stamp, stamp))
+    _save_children(conn, cur.lastrowid, p)
+    conn.commit()
+    row = conn.execute("SELECT * FROM lessons WHERE id = ?", (cur.lastrowid,)).fetchone()
+    resp = jsonify(_staff_lesson(conn, row, u))
+    resp.status_code = 201
+    return resp
+
+
+@bp.get("/api/conteudo/aulas/<slug>")
+def manage_lesson(slug):
+    u, conn = staff(), get_db()
+    row = conn.execute("SELECT * FROM lessons WHERE slug = ?", (slug,)).fetchone()
+    if row is None or not (row["institution_id"] is None or row["institution_id"] == u["institution_id"]):
+        fail("Videoaula não encontrada.", 404)
+    return jsonify(_staff_lesson(conn, row, u))
+
+
+@bp.put("/api/conteudo/aulas/<slug>")
+def update_lesson(slug):
+    u, conn = staff(), get_db()
+    row = _editable_lesson(conn, slug, u)
+    p = _parse_lesson(conn, contas.body())
+    conn.execute(
+        """UPDATE lessons SET title=?, summary=?, system_id=?, level=?, duration_min=?, objectives=?, transcript=?, published=?, updated_at=?
+           WHERE id = ?""",
+        (p["title"], p["summary"], p["system_id"], p["level"], p["minutes"], json.dumps(p["objectives"], ensure_ascii=False),
+         p["transcript"], int(p["published"]), iso(now()), row["id"]))
+    _save_children(conn, row["id"], p)
+    conn.commit()
+    return jsonify(_staff_lesson(conn, conn.execute("SELECT * FROM lessons WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+@bp.delete("/api/conteudo/aulas/<slug>")
+def delete_lesson(slug):
+    u, conn = staff(), get_db()
+    row = _editable_lesson(conn, slug, u)
+    urls = [row["video_url"], row["captions_url"], row["libras_url"]]
+    conn.execute("DELETE FROM lessons WHERE id = ?", (row["id"],))
+    conn.commit()
+    for url in urls:
+        glossary._remove_media(url)
+    return jsonify(ok=True)
+
+
+def _touch(conn, lesson_id, **fields):
+    fields["updated_at"] = iso(now())
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    conn.execute(f"UPDATE lessons SET {cols} WHERE id = ?", [*fields.values(), lesson_id])
+    conn.commit()
+
+
+@bp.post("/api/conteudo/aulas/<slug>/video")
+def upload_lesson_video(slug):
+    u, conn = staff(), get_db()
+    row = _editable_lesson(conn, slug, u)
+    url = glossary.save_upload("video")
+    glossary._remove_media(row["video_url"])
+    _touch(conn, row["id"], video_url=url, video_status="publicado")
+    return jsonify(_staff_lesson(conn, conn.execute("SELECT * FROM lessons WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+@bp.delete("/api/conteudo/aulas/<slug>/video")
+def delete_lesson_video(slug):
+    u, conn = staff(), get_db()
+    row = _editable_lesson(conn, slug, u)
+    glossary._remove_media(row["video_url"])
+    glossary._remove_media(row["captions_url"])
+    _touch(conn, row["id"], video_url=None, video_status="sem_video", captions_url=None)
+    return jsonify(_staff_lesson(conn, conn.execute("SELECT * FROM lessons WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+def _save_vtt():
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        fail("Envie um arquivo de legendas no campo 'file'.", 400)
+    raw = f.stream.read(MAX_VTT + 1)
+    if len(raw) > MAX_VTT:
+        fail("O arquivo de legendas passa de 512 KB.", 413)
+    try:
+        body = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        fail("Salve as legendas em UTF-8.", 415)
+    if not body.startswith("WEBVTT") or "-->" not in body:
+        fail("Formato inválido. Envie legendas em WebVTT (arquivo .vtt que começa com WEBVTT e tem tempos).", 415)
+    name = f"{uuid.uuid4().hex}.vtt"
+    with open(os.path.join(current_app.config["UPLOAD_DIR"], name), "w", encoding="utf-8") as out:
+        out.write(body)
+    return f"/media/{name}"
+
+
+@bp.post("/api/conteudo/aulas/<slug>/legendas")
+def upload_captions(slug):
+    u, conn = staff(), get_db()
+    row = _editable_lesson(conn, slug, u)
+    if not row["video_url"]:
+        fail("Envie o vídeo da aula antes das legendas.", 409)
+    url = _save_vtt()
+    glossary._remove_media(row["captions_url"])
+    _touch(conn, row["id"], captions_url=url)
+    return jsonify(_staff_lesson(conn, conn.execute("SELECT * FROM lessons WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+@bp.delete("/api/conteudo/aulas/<slug>/legendas")
+def delete_captions(slug):
+    u, conn = staff(), get_db()
+    row = _editable_lesson(conn, slug, u)
+    glossary._remove_media(row["captions_url"])
+    _touch(conn, row["id"], captions_url=None)
+    return jsonify(_staff_lesson(conn, conn.execute("SELECT * FROM lessons WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+def _validation(u, data):
+    """Estado da janela de LIBRAS. Só o administrador pode marcar como validada, informando quem validou."""
+    state = data.get("estado", "provisorio")
+    if state not in ("provisorio", "validado"):
+        fail("Estado inválido: use provisorio ou validado.", 422)
+    if state == "provisorio":
+        return "provisorio", None, None, None
+    if u["role"] != "administrador":
+        fail("Só o administrador da instituição registra a validação da janela de LIBRAS.", 403)
+    by = text(data, "validado_por", "o nome de quem validou", 2, 120)
+    profile = data.get("perfil_validador")
+    if profile not in glossary.PROFILE_LABELS:
+        fail("Informe o perfil de quem validou: pessoa_surda, especialista_libras ou ambos.", 422)
+    return "validado", by, profile, iso(now())
+
+
+@bp.post("/api/conteudo/aulas/<slug>/libras")
+def upload_libras(slug):
+    u, conn = staff(), get_db()
+    row = _editable_lesson(conn, slug, u)
+    state, by, profile, at = _validation(u, request.form)
+    url = glossary.save_upload("video")
+    glossary._remove_media(row["libras_url"])
+    _touch(conn, row["id"], libras_url=url, libras_status=state, libras_validated_by=by, libras_validator_profile=profile, libras_validated_at=at)
+    return jsonify(_staff_lesson(conn, conn.execute("SELECT * FROM lessons WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+@bp.put("/api/conteudo/aulas/<slug>/libras")
+def update_libras(slug):
+    u, conn = staff(), get_db()
+    row = _editable_lesson(conn, slug, u)
+    if not row["libras_url"]:
+        fail("Envie o vídeo da janela de LIBRAS antes de definir o estado.", 409)
+    state, by, profile, at = _validation(u, contas.body())
+    _touch(conn, row["id"], libras_status=state, libras_validated_by=by, libras_validator_profile=profile, libras_validated_at=at)
+    return jsonify(_staff_lesson(conn, conn.execute("SELECT * FROM lessons WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+@bp.delete("/api/conteudo/aulas/<slug>/libras")
+def delete_libras(slug):
+    u, conn = staff(), get_db()
+    row = _editable_lesson(conn, slug, u)
+    glossary._remove_media(row["libras_url"])
+    _touch(conn, row["id"], libras_url=None, libras_status="sem_video", libras_validated_by=None,
+           libras_validator_profile=None, libras_validated_at=None)
+    return jsonify(_staff_lesson(conn, conn.execute("SELECT * FROM lessons WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+# ---- gestão de quizzes
+def _staff_quiz(conn, row, u):
+    out = quiz_detail(conn, row["slug"], u, with_answers=True, drafts=True)
+    out["published"] = bool(row["published"])
+    out["can_edit"] = _can_edit(row, u)
+    return out
+
+
+def _parse_quiz(conn, u, data):
+    title = text(data, "titulo", "o título", 3, 120)
+    description = text(data, "descricao", "a descrição", 5, 600)
+    system = _system(conn, data.get("sistema"))
+    lesson_id = None
+    if data.get("aula"):
+        lesson = conn.execute("SELECT id, institution_id FROM lessons WHERE slug = ?", (data["aula"],)).fetchone()
+        if lesson is None or not (lesson["institution_id"] is None or lesson["institution_id"] == u["institution_id"]):
+            fail("Videoaula não encontrada para vincular ao quiz.", 422)
+        lesson_id = lesson["id"]
+    return {"title": title, "description": description, "system_id": system["id"], "lesson_id": lesson_id,
+            "pass": _int(data, "aprovacao", "a nota de aprovação (%)", 0, 100, 60), "shuffle": int(_bool(data, "embaralhar", True)),
+            "published": _bool(data, "publicado", False)}
+
+
+@bp.get("/api/conteudo/quizzes")
+def manage_quizzes():
+    u, conn = staff(), get_db()
+    clause, args = _scope(u, "q", drafts=True)
+    rows = conn.execute(
+        f"""SELECT q.*, s.slug AS system_slug, s.name_pt AS system_name, l.slug AS lesson_slug, l.title AS lesson_title
+            FROM quizzes q JOIN systems s ON s.id = q.system_id LEFT JOIN lessons l ON l.id = q.lesson_id
+            WHERE {clause} ORDER BY q.institution_id IS NOT NULL DESC, q.id DESC""", args).fetchall()
+    return jsonify([{**quiz_summary(conn, r, u), "published": bool(r["published"]), "can_edit": _can_edit(r, u)} for r in rows])
+
+
+@bp.post("/api/conteudo/quizzes")
+def create_quiz():
+    u, conn = staff(), get_db()
+    p = _parse_quiz(conn, u, contas.body())
+    if p["published"]:
+        fail("Adicione perguntas antes de publicar o quiz.", 409)
+    slug = _unique_slug(conn, "quizzes", p["title"])
+    stamp = iso(now())
+    cur = conn.execute(
+        """INSERT INTO quizzes (slug, title, description, system_id, lesson_id, pass_percent, shuffle, institution_id, author_id,
+                                published, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (slug, p["title"], p["description"], p["system_id"], p["lesson_id"], p["pass"], p["shuffle"], u["institution_id"], u["id"], 0, stamp, stamp))
+    conn.commit()
+    resp = jsonify(_staff_quiz(conn, conn.execute("SELECT * FROM quizzes WHERE id = ?", (cur.lastrowid,)).fetchone(), u))
+    resp.status_code = 201
+    return resp
+
+
+@bp.get("/api/conteudo/quizzes/<slug>")
+def manage_quiz(slug):
+    u, conn = staff(), get_db()
+    row = conn.execute("SELECT * FROM quizzes WHERE slug = ?", (slug,)).fetchone()
+    if row is None or not (row["institution_id"] is None or row["institution_id"] == u["institution_id"]):
+        fail("Quiz não encontrado.", 404)
+    return jsonify(_staff_quiz(conn, row, u))
+
+
+@bp.put("/api/conteudo/quizzes/<slug>")
+def update_quiz(slug):
+    u, conn = staff(), get_db()
+    row = _editable_quiz(conn, slug, u)
+    p = _parse_quiz(conn, u, contas.body())
+    if p["published"] and conn.execute("SELECT COUNT(*) FROM questions WHERE quiz_id = ?", (row["id"],)).fetchone()[0] == 0:
+        fail("Adicione perguntas antes de publicar o quiz.", 409)
+    conn.execute("UPDATE quizzes SET title=?, description=?, system_id=?, lesson_id=?, pass_percent=?, shuffle=?, published=?, updated_at=? WHERE id=?",
+                 (p["title"], p["description"], p["system_id"], p["lesson_id"], p["pass"], p["shuffle"], int(p["published"]), iso(now()), row["id"]))
+    conn.commit()
+    return jsonify(_staff_quiz(conn, conn.execute("SELECT * FROM quizzes WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+@bp.delete("/api/conteudo/quizzes/<slug>")
+def delete_quiz(slug):
+    u, conn = staff(), get_db()
+    row = _editable_quiz(conn, slug, u)
+    conn.execute("DELETE FROM quizzes WHERE id = ?", (row["id"],))
+    conn.commit()
+    return jsonify(ok=True)
+
+
+def _parse_question(conn, data):
+    kind = data.get("tipo")
+    if kind not in KINDS:
+        fail("Tipo de pergunta inválido: use unica, multipla ou verdadeiro_falso.", 422)
+    prompt = text(data, "enunciado", "o enunciado", 5, 500)
+    explanation = text(data, "explicacao", "a explicação da resposta", 5, 800)
+    term_id = None
+    if data.get("termo"):
+        t = conn.execute("SELECT id FROM terms WHERE slug = ?", (data["termo"],)).fetchone()
+        if t is None:
+            fail("Termo do glossário não encontrado.", 422)
+        term_id = t["id"]
+    if kind == "verdadeiro_falso":
+        value = data.get("verdadeiro")
+        if not isinstance(value, bool):
+            fail("Informe se a afirmação é verdadeira (verdadeiro: true ou false).", 422)
+        options = [("Verdadeiro", value), ("Falso", not value)]
+    else:
+        raw = data.get("opcoes")
+        if not isinstance(raw, list) or not (2 <= len(raw) <= MAX_OPTIONS):
+            fail(f"Informe de 2 a {MAX_OPTIONS} opções.", 422)
+        options = []
+        for o in raw:
+            if not isinstance(o, dict) or not isinstance(o.get("texto"), str) or not (1 <= len(o["texto"].strip()) <= 200) \
+                    or not isinstance(o.get("correta", False), bool):
+                fail("Cada opção precisa de 'texto' (1 a 200 caracteres) e 'correta' (verdadeiro ou falso).", 422)
+            options.append((o["texto"].strip(), bool(o.get("correta", False))))
+        if len({t.lower() for t, _ in options}) != len(options):
+            fail("As opções não podem se repetir.", 422)
+        right = sum(1 for _, c in options if c)
+        if kind == "unica" and right != 1:
+            fail("Pergunta de escolha única precisa de exatamente 1 opção correta.", 422)
+        if kind == "multipla" and not (1 <= right < len(options)):
+            fail("Pergunta de múltipla escolha precisa de pelo menos 1 opção correta e pelo menos 1 incorreta.", 422)
+    return kind, prompt, explanation, term_id, options
+
+
+def _write_question(conn, qid, options):
+    conn.execute("DELETE FROM options WHERE question_id = ?", (qid,))
+    for i, (t, c) in enumerate(options, 1):
+        conn.execute("INSERT INTO options (question_id, position, text, is_correct) VALUES (?,?,?,?)", (qid, i, t, int(c)))
+
+
+@bp.post("/api/conteudo/quizzes/<slug>/perguntas")
+def add_question(slug):
+    u, conn = staff(), get_db()
+    row = _editable_quiz(conn, slug, u)
+    if conn.execute("SELECT COUNT(*) FROM questions WHERE quiz_id = ?", (row["id"],)).fetchone()[0] >= MAX_QUESTIONS:
+        fail(f"Um quiz pode ter no máximo {MAX_QUESTIONS} perguntas.", 409)
+    kind, prompt, explanation, term_id, options = _parse_question(conn, contas.body())
+    pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM questions WHERE quiz_id = ?", (row["id"],)).fetchone()[0]
+    cur = conn.execute("INSERT INTO questions (quiz_id, position, kind, prompt, explanation, term_id) VALUES (?,?,?,?,?,?)",
+                       (row["id"], pos, kind, prompt, explanation, term_id))
+    _write_question(conn, cur.lastrowid, options)
+    conn.execute("UPDATE quizzes SET updated_at = ? WHERE id = ?", (iso(now()), row["id"]))
+    conn.commit()
+    resp = jsonify(_staff_quiz(conn, row, u))
+    resp.status_code = 201
+    return resp
+
+
+def _question_of(conn, quiz, qid):
+    q = conn.execute("SELECT * FROM questions WHERE id = ? AND quiz_id = ?", (qid, quiz["id"])).fetchone()
+    if q is None:
+        fail("Pergunta não encontrada neste quiz.", 404)
+    return q
+
+
+@bp.put("/api/conteudo/quizzes/<slug>/perguntas/<int:qid>")
+def update_question(slug, qid):
+    u, conn = staff(), get_db()
+    row = _editable_quiz(conn, slug, u)
+    _question_of(conn, row, qid)
+    kind, prompt, explanation, term_id, options = _parse_question(conn, contas.body())
+    conn.execute("UPDATE questions SET kind=?, prompt=?, explanation=?, term_id=? WHERE id=?", (kind, prompt, explanation, term_id, qid))
+    _write_question(conn, qid, options)
+    conn.execute("UPDATE quizzes SET updated_at = ? WHERE id = ?", (iso(now()), row["id"]))
+    conn.commit()
+    return jsonify(_staff_quiz(conn, row, u))
+
+
+@bp.delete("/api/conteudo/quizzes/<slug>/perguntas/<int:qid>")
+def delete_question(slug, qid):
+    u, conn = staff(), get_db()
+    row = _editable_quiz(conn, slug, u)
+    _question_of(conn, row, qid)
+    conn.execute("DELETE FROM questions WHERE id = ?", (qid,))
+    left = conn.execute("SELECT COUNT(*) FROM questions WHERE quiz_id = ?", (row["id"],)).fetchone()[0]
+    if left == 0 and row["published"]:
+        conn.execute("UPDATE quizzes SET published = 0 WHERE id = ?", (row["id"],))  # sem perguntas, volta a rascunho
+    conn.execute("UPDATE quizzes SET updated_at = ? WHERE id = ?", (iso(now()), row["id"]))
+    conn.commit()
+    return jsonify(_staff_quiz(conn, conn.execute("SELECT * FROM quizzes WHERE id = ?", (row["id"],)).fetchone(), u))
+
+
+# ------------------------------------------------- painéis: aprendizagem e turma
+def student_learning(conn, u):
+    """Resumo de videoaulas e quizzes do estudante (painel do estudante)."""
+    lessons = list_lessons(conn, u)
+    done = [l for l in lessons if l["progress"] and l["progress"]["concluida"]]
+    resume = [
+        {"slug": l["slug"], "title": l["title"], "posicao_s": l["progress"]["posicao_s"], "posicao_label": _stamp(l["progress"]["posicao_s"]),
+         "link": f"aulas.html#/aula/{l['slug']}"}
+        for l in lessons if l["progress"] and not l["progress"]["concluida"] and l["progress"]["posicao_s"] > 0][:3]
+    clause, args = _scope(u, "q")
+    quizzes = conn.execute(f"SELECT q.id FROM quizzes q WHERE {clause}", args).fetchall()
+    stats = conn.execute("SELECT COUNT(DISTINCT quiz_id) AS feitos, COUNT(DISTINCT CASE WHEN passed = 1 THEN quiz_id END) AS aprovados, COUNT(*) AS tentativas "
+                         "FROM attempts WHERE user_id = ?", (u["id"],)).fetchone()
+    return {
+        "aulas_total": len(lessons), "aulas_concluidas": len(done), "continuar": resume,
+        "quizzes_total": len(quizzes), "quizzes_feitos": stats["feitos"], "quizzes_aprovados": stats["aprovados"], "tentativas": stats["tentativas"],
+    }
+
+
+def class_activities(conn, u, class_id):
+    """Quizzes e videoaulas de uma turma: média, aprovação e as perguntas que mais derrubam a turma."""
+    classes = contas.teacher_classes(conn, u)
+    chosen = next((c for c in classes if c["id"] == class_id), None) if class_id else (classes[0] if classes else None)
+    if class_id and chosen is None:
+        fail("Turma não encontrada ou sem permissão de acesso.", 404)
+    out = {"turmas": [{"id": c["id"], "nome": c["name"]} for c in classes], "turma": None, "estudantes": 0, "quizzes": [], "aulas": []}
+    if chosen is None:
+        return out
+    out["turma"] = {"id": chosen["id"], "nome": chosen["name"]}
+    students = [r["id"] for r in conn.execute("SELECT id FROM users WHERE class_id = ? AND role = 'estudante' AND active = 1", (chosen["id"],))]
+    out["estudantes"] = len(students)
+    marks = ",".join("?" * len(students)) or "NULL"
+    clause, args = _scope(u, "q")
+    quizzes = conn.execute(
+        f"SELECT q.*, s.name_pt AS system_name FROM quizzes q JOIN systems s ON s.id = q.system_id WHERE {clause} ORDER BY s.position, q.id", args).fetchall()
+    for q in quizzes:
+        atts = conn.execute(f"SELECT * FROM attempts WHERE quiz_id = ? AND user_id IN ({marks})", [q["id"], *students]).fetchall()
+        titles = {x["id"]: x["prompt"] for x in conn.execute("SELECT id, prompt FROM questions WHERE quiz_id = ?", (q["id"],))}
+        hits = {qid: [0, 0] for qid in titles}
+        for a in atts:
+            for item in json.loads(a["answers"]):
+                if item["q"] in hits:
+                    hits[item["q"]][1] += 1
+                    hits[item["q"]][0] += 1 if item["ok"] else 0
+        total_s, total_m = sum(a["score"] for a in atts), sum(a["max_score"] for a in atts)
+        out["quizzes"].append({
+            "slug": q["slug"], "titulo": q["title"], "sistema": q["system_name"], "tentativas": len(atts),
+            "estudantes": len({a["user_id"] for a in atts}), "media": round(100 * total_s / total_m) if total_m else None,
+            "aprovados": len({a["user_id"] for a in atts if a["passed"]}), "aprovacao": q["pass_percent"],
+            "perguntas": sorted(
+                [{"id": qid, "enunciado": titles[qid], "respostas": n, "acertos": round(100 * ok / n) if n else None}
+                 for qid, (ok, n) in hits.items()],
+                key=lambda x: (x["acertos"] is None, x["acertos"] if x["acertos"] is not None else 0)),
+        })
+    clause, args = _scope(u, "l")
+    for l in conn.execute(f"SELECT l.* FROM lessons l WHERE {clause} ORDER BY l.system_id, l.id", args):
+        rows = conn.execute(f"SELECT completed_at, position_s FROM lesson_progress WHERE lesson_id = ? AND user_id IN ({marks})", [l["id"], *students]).fetchall()
+        out["aulas"].append({"slug": l["slug"], "titulo": l["title"],
+                             "concluida": sum(1 for r in rows if r["completed_at"]),
+                             "em_andamento": sum(1 for r in rows if not r["completed_at"] and r["position_s"] > 0)})
+    return out
+
+
+@bp.get("/api/painel/professor/atividades")
+def api_class_activities():
+    u = need_user("professor", "administrador")
+    raw = request.args.get("turma")
+    return jsonify(class_activities(get_db(), u, int(raw) if raw and raw.isdigit() else None))
+
+
+# ------------------------------------------------------------ conteúdo inicial
+def seed_aulas(conn):
+    """Cadastra as videoaulas e os quizzes da plataforma (idempotente: só roda com a tabela vazia)."""
+    if conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]:
+        return
+    stamp = iso(now())
+    term_id = {r["slug"]: r["id"] for r in conn.execute("SELECT id, slug FROM terms")}
+    system_id = {r["slug"]: r["id"] for r in conn.execute("SELECT id, slug FROM systems")}
+    demo = os.path.join(os.path.dirname(__file__), "static", "demo", "aulas")
+    for lesson in aulas_data.LESSONS:
+        has_video = os.path.exists(os.path.join(demo, f"{lesson['slug']}.mp4"))
+        has_vtt = os.path.exists(os.path.join(demo, f"{lesson['slug']}.vtt"))
+        starts, _total = aulas_data.chapter_starts(lesson["chapters"])
+        cur = conn.execute(
+            """INSERT INTO lessons (slug, title, summary, system_id, level, duration_min, objectives, transcript, video_url, video_status,
+                                    captions_url, institution_id, published, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,1,?,?)""",
+            (lesson["slug"], lesson["title"], lesson["summary"], system_id[lesson["system"]], lesson["level"], lesson["minutes"],
+             json.dumps(lesson["objectives"], ensure_ascii=False), aulas_data.transcript(lesson["chapters"]),
+             f"/static/demo/aulas/{lesson['slug']}.mp4" if has_video else None, "demonstracao" if has_video else "sem_video",
+             f"/static/demo/aulas/{lesson['slug']}.vtt" if has_video and has_vtt else None, stamp, stamp))
+        lid = cur.lastrowid
+        for i, ((title, body), start) in enumerate(zip(lesson["chapters"], starts), 1):
+            conn.execute("INSERT INTO lesson_chapters (lesson_id, position, title, start_s, body) VALUES (?,?,?,?,?)", (lid, i, title, start, body))
+        for slug in lesson["terms"]:
+            if slug in term_id:
+                conn.execute("INSERT INTO lesson_terms (lesson_id, term_id) VALUES (?,?)", (lid, term_id[slug]))
+        quiz = lesson["quiz"]
+        qcur = conn.execute(
+            """INSERT INTO quizzes (slug, title, description, system_id, lesson_id, pass_percent, shuffle, institution_id, published, created_at, updated_at)
+               VALUES (?,?,?,?,?,60,1,NULL,1,?,?)""",
+            (quiz["slug"], quiz["title"], quiz["description"], system_id[lesson["system"]], lid, stamp, stamp))
+        for pos, (kind, prompt, opts, explanation, term) in enumerate(quiz["questions"], 1):
+            qid = conn.execute("INSERT INTO questions (quiz_id, position, kind, prompt, explanation, term_id) VALUES (?,?,?,?,?,?)",
+                               (qcur.lastrowid, pos, kind, prompt, explanation, term_id.get(term))).lastrowid
+            options = [("Verdadeiro", opts), ("Falso", not opts)] if kind == "verdadeiro_falso" else [(t, bool(c)) for t, c in opts]
+            _write_question(conn, qid, options)
+    conn.commit()
+
+
+def export_static(conn):
+    """Arquivos da versão estática (GitHub Pages): só conteúdo da plataforma; as respostas vão junto para a prática no navegador."""
+    out = {"api/aulas": list_lessons(conn, None)}
+    for l in out["api/aulas"]:
+        out[f"api/aulas/{l['slug']}"] = lesson_detail(conn, l["slug"], None)
+    clause, args = _scope(None, "q")
+    rows = conn.execute(
+        f"""SELECT q.*, s.slug AS system_slug, s.name_pt AS system_name, l.slug AS lesson_slug, l.title AS lesson_title
+            FROM quizzes q JOIN systems s ON s.id = q.system_id LEFT JOIN lessons l ON l.id = q.lesson_id
+            WHERE {clause} ORDER BY s.position, q.id""", args).fetchall()
+    out["api/quizzes"] = [quiz_summary(conn, r, None) for r in rows]
+    for r in rows:
+        out[f"api/quizzes/{r['slug']}"] = quiz_detail(conn, r["slug"], None, with_answers=True)
+    return out
