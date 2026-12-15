@@ -247,7 +247,9 @@ CREATE TABLE IF NOT EXISTS questions (
     libras_validated_by TEXT,
     libras_validator_profile TEXT,
     libras_validated_at TEXT,
-    show_sign   INTEGER NOT NULL DEFAULT 0
+    show_sign   INTEGER NOT NULL DEFAULT 0,
+    -- associação entre sinal em LIBRAS e imagem: texto, sinal_imagem (vê o sinal, escolhe a imagem) ou imagem_sinal
+    media_mode  TEXT NOT NULL DEFAULT 'texto'
 );
 CREATE INDEX IF NOT EXISTS idx_questions_quiz ON questions(quiz_id, position);
 CREATE TABLE IF NOT EXISTS options (
@@ -255,7 +257,8 @@ CREATE TABLE IF NOT EXISTS options (
     question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
     position    INTEGER NOT NULL,
     text        TEXT NOT NULL CHECK (length(trim(text)) BETWEEN 1 AND 200),
-    is_correct  INTEGER NOT NULL DEFAULT 0
+    is_correct  INTEGER NOT NULL DEFAULT 0,
+    term_id     INTEGER REFERENCES terms(id) ON DELETE SET NULL   -- opção que é a imagem ou o sinal de um termo
 );
 CREATE INDEX IF NOT EXISTS idx_options_question ON options(question_id, position);
 -- cada tentativa guarda o que foi respondido (por pergunta) para o professor ver as questões mais erradas
@@ -290,6 +293,7 @@ _TERM_COLUMNS = {
 _QUESTION_COLUMNS = {
     "libras_url": "TEXT", "libras_status": "TEXT NOT NULL DEFAULT 'sem_video'", "libras_validated_by": "TEXT",
     "libras_validator_profile": "TEXT", "libras_validated_at": "TEXT", "show_sign": "INTEGER NOT NULL DEFAULT 0",
+    "media_mode": "TEXT NOT NULL DEFAULT 'texto'",
 }
 
 
@@ -305,6 +309,9 @@ def init_db(conn):
     for col, typ in _QUESTION_COLUMNS.items():
         if qcols and col not in qcols:
             conn.execute(f"ALTER TABLE questions ADD COLUMN {col} {typ}")
+    ocols = {r["name"] for r in conn.execute("PRAGMA table_info(options)")}
+    if ocols and "term_id" not in ocols:
+        conn.execute("ALTER TABLE options ADD COLUMN term_id INTEGER REFERENCES terms(id) ON DELETE SET NULL")
     conn.commit()
 
 

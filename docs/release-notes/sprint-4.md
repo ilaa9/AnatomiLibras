@@ -20,6 +20,13 @@ Oferecer aulas em vídeo acessíveis (legendas, transcrição e espaço para int
 - **Resultado:** nota, aprovado ou não, marcas ✓ / ✗ / – por pergunta, resposta certa, explicação e link para revisar o termo no glossário; histórico de tentativas e botão de refazer.
 - Visitantes podem praticar (nada é guardado). Só tentativas de estudantes conectados são salvas, e também alimentam o painel.
 
+### Associação entre sinal em LIBRAS e imagem
+- **3 quizzes novos** (esqueleto, músculos, coração e vasos), 6 perguntas cada, ligando o **sinal do termo à imagem dele** e a **imagem ao sinal**: *"Veja o sinal e escolha a imagem"* e *"Veja a imagem e escolha o sinal"*, cada uma com 4 alternativas.
+- Os termos usados vêm do glossário (sinal e imagem do próprio termo), então o conteúdo cresce junto com ele. Quando o sinal do glossário for trocado por um validado, as perguntas passam a usar o sinal validado.
+- O nome do termo não aparece antes de responder (as alternativas são "Opção 1, 2…"); a posição da resposta certa varia. Os arquivos vão por rotas próprias, para o endereço não entregar a resposta. Na correção aparecem o nome do termo, a imagem e o sinal, com o selo da situação.
+- **Professores** criam perguntas desse tipo no editor: escolhem o termo certo e as alternativas erradas; todos precisam ter sinal e imagem no glossário.
+- **Atenção:** os vídeos de hoje são de demonstração e mostram o nome do termo escrito; por isso a associação funciona como demonstração do recurso, não como avaliação real. Com sinais reais validados, ela passa a avaliar de verdade.
+
 ### LIBRAS nos quizzes (diferencial do site)
 - **Pergunta interpretada em LIBRAS:** cada pergunta tem uma janela de LIBRAS própria, ao lado do enunciado, com as mesmas regras das aulas (sem vídeo, provisório, validado). Professores enviam o vídeo como provisório; só o administrador valida, informando quem validou. Enquanto não houver gravação, a pergunta avisa isso.
 - **Sinal do termo na correção:** depois de responder, cada pergunta ligada a um termo mostra o **sinal desse termo no glossário**, com o selo da situação dele (hoje, vídeo de demonstração, que não é sinal).
@@ -49,8 +56,8 @@ Sem servidor: videoaulas e quizzes funcionam em modo leitura/prática. A correç
 Os vídeos das aulas são **clipes de demonstração gerados** (≈ 300 KB no total): mostram título, capítulo e texto, sem narração e **sem sinais em LIBRAS**, e dizem isso na tela. Servem para testar player, legendas e capítulos.
 
 ## Testes
-- pytest: **135** (37 novos, incluindo LIBRAS nos quizzes: conteúdo inicial, respostas não vazam, correção, forja, CSRF, tentativas e painéis, progresso, permissões e isolamento, validação, uploads e estados da janela de LIBRAS, regras de quiz, análise do professor, exportação e exclusão de dados, exportação estática).
-- e2e Sprint 4: **35** no servidor (`tests/e2e_sprint4.mjs`) e **10** na versão estática (`tests/e2e_sprint4_estatico.mjs`).
+- pytest: **139** (41 novos, incluindo LIBRAS e associação sinal/imagem nos quizzes: conteúdo inicial, respostas não vazam, correção, forja, CSRF, tentativas e painéis, progresso, permissões e isolamento, validação, uploads e estados da janela de LIBRAS, regras de quiz, análise do professor, exportação e exclusão de dados, exportação estática).
+- e2e Sprint 4: **42** no servidor (`tests/e2e_sprint4.mjs`) e **12** na versão estática (`tests/e2e_sprint4_estatico.mjs`).
 - Regressão: atlas 31/31, painéis 31/31 (servidor), Sprint 1 21/21. Auditoria de contraste sem problemas nas telas antigas e nas novas (aulas, aula, quizzes, quiz, resultado, gestão), em 1100 e 390 px.
 
 ## Limitações e pendências

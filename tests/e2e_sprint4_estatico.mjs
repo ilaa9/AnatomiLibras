@@ -22,6 +22,11 @@ t("static: correção local",/\d+ de 6/.test(await p.locator(".resultado").inner
 t("static: correção mostra o sinal do termo (demonstração)",(await p.locator(".correcao .pergunta-libras video").count())>=1 && /não é um sinal em LIBRAS/.test(await p.locator(".correcao .pergunta-libras").first().innerText()));
 await p.goto(U+"/quizzes.html#/quiz/esqueleto-axial-quiz"); await p.waitForSelector("fieldset");
 t("static: pergunta avisa situação da LIBRAS",(await p.locator(".aviso-libras").count())===6);
+await p.goto(U+"/quizzes.html#/quiz/sinais-imagens-musculos"); await p.waitForSelector(".assoc-opcoes");
+t("static: associação sinal e imagem",(await p.locator(".assoc-opcao img").count())>=4 && (await p.locator(".assoc-opcao video").count())>=4);
+for(let i=0;i<6;i++) await p.locator("fieldset").nth(i).locator("input").first().check();
+await p.click('button[type="submit"]'); await p.waitForSelector(".correcao");
+t("static: correção da associação mostra o termo",/\([A-Za-zÀ-ú -]+\)/.test(await p.locator(".correcao").innerText()));
 await p.goto(U+"/conteudo.html"); await p.waitForSelector("#sem-acesso:not([hidden])"); t("static: gestão explica limitação",true);
 await p.goto(U+"/painel.html?demo=estudante"); await p.waitForSelector("text=Videoaulas e quizzes"); t("static: painel estudante demo com aprendizagem",true);
 await p.goto(U+"/painel.html?demo=professor"); await p.waitForSelector("text=Quizzes da turma"); t("static: painel professor demo com quizzes",(await p.locator("summary:has-text('Perguntas que mais erram')").count())>=1);

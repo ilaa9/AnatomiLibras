@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 STATIC = Path(__file__).resolve().parent.parent / "backend" / "static"
-VERSION = "0.8.1"
+VERSION = "0.8.2"
 MENU = [("index.html", "Início"), ("atlas.html", "Atlas 3D"), ("glossario.html", "Glossário"), ("aulas.html", "Videoaulas"),
         ("quizzes.html", "Quizzes"), ("suporte.html", "Suporte")]
 CONTA = ("entrar.html", "painel.html")

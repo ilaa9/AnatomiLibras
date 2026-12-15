@@ -73,7 +73,7 @@ def test_seed_has_six_lessons_and_quizzes_without_invented_signs(app):
         assert l["libras"]["status"] == "sem_video" and l["libras"]["video_url"] is None  # nenhum sinal inventado
         assert l["has_captions"] and l["quiz"] and l["chapters"] >= 4
     quizzes = anonimo(app).get("/api/quizzes").json
-    assert len(quizzes) == 6 and all(q["question_count"] == 6 for q in quizzes)
+    assert len(quizzes) == 9 and all(q["question_count"] == 6 for q in quizzes)  # 6 das aulas + 3 de sinal e imagem
 
 
 def test_seed_questions_are_well_formed(app):
@@ -86,7 +86,7 @@ def test_seed_questions_are_well_formed(app):
                 assert 1 <= right < len(opts)
             else:
                 assert right == 1
-        assert conn.execute("SELECT COUNT(*) FROM questions").fetchone()[0] == 36
+        assert conn.execute("SELECT COUNT(*) FROM questions").fetchone()[0] == 54
         assert conn.execute("SELECT COUNT(*) FROM questions WHERE term_id IS NULL").fetchone()[0] < 10
 
 
@@ -411,7 +411,7 @@ def test_quiz_permissions(app):
 def test_teacher_sees_hardest_questions_and_lesson_completion(app):
     d = professor(app).get("/api/painel/professor/atividades").json
     assert d["turma"]["nome"].startswith("Anatomia I") and d["estudantes"] == 12
-    assert len(d["quizzes"]) == 6 and len(d["aulas"]) == 6
+    assert len(d["quizzes"]) == 9 and len(d["aulas"]) == 6
     assert all(0 <= q["media"] <= 100 for q in d["quizzes"] if q["media"] is not None)
     cardio = next(q for q in d["quizzes"] if q["slug"] == "coracao-grandes-vasos-quiz")
     scores = [p["acertos"] for p in cardio["perguntas"] if p["acertos"] is not None]
@@ -431,7 +431,7 @@ def test_student_panel_shows_learning_summary(app):
     e = estudante(app)
     e.post("/api/aulas/esqueleto-axial/progresso", json={"posicao_s": 25}, headers=H)
     a = e.get("/api/painel/estudante").json["aprendizagem"]
-    assert a["aulas_total"] == 6 and a["quizzes_total"] == 6
+    assert a["aulas_total"] == 6 and a["quizzes_total"] == 9
     assert any(x["slug"] == "esqueleto-axial" and x["posicao_label"] == "0:25" for x in a["continuar"])
     links = {s["nome"]: s["link"] for s in e.get("/api/painel/estudante").json["atalhos"]}
     assert links["Videoaulas"] == "aulas.html" and links["Quizzes"] == "quizzes.html"
@@ -450,7 +450,7 @@ def test_data_export_and_account_deletion_include_learning(app):
     with dbm.connect(app.config["DB_PATH"]) as conn:
         for table in ("attempts", "lesson_progress", "results"):
             assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id = ?", (uid,)).fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM quizzes").fetchone()[0] == 6  # o conteúdo continua
+        assert conn.execute("SELECT COUNT(*) FROM quizzes").fetchone()[0] == 9  # o conteúdo continua
 
 
 def test_user_deletion_keeps_authored_content_without_author(app):
@@ -565,3 +565,80 @@ def test_recognize_the_sign_question_needs_a_real_sign_and_hides_the_term(app):
     assert v.status_code == 200 and v.headers["Cache-Control"] == "no-store"
     assert anonimo(app).get(f"/api/quizzes/{slug}/perguntas/{qid}/sinal").status_code == 404   # quiz de outra instituição
     assert e.get(f"/api/quizzes/{slug}/perguntas/999999/sinal").status_code == 404
+
+
+# ------------------------------------------------ associação entre sinal em LIBRAS e imagem
+def test_sign_image_quizzes_are_seeded_and_do_not_leak_the_term(app):
+    quizzes = {q["slug"]: q for q in anonimo(app).get("/api/quizzes").json}
+    assert {"sinais-imagens-esqueleto", "sinais-imagens-musculos", "sinais-imagens-coracao-vasos"} <= set(quizzes)
+    q = anonimo(app).get("/api/quizzes/sinais-imagens-esqueleto").json
+    modes = [x["media_mode"] for x in q["questions"]]
+    assert set(modes) == {"sinal_imagem", "imagem_sinal"}
+    for x in q["questions"]:
+        assert x["prompt_media"]["url"].endswith("/midia") and len(x["options"]) == 4
+        assert all(o["text"].startswith("Opção ") and o["media"]["url"].endswith("/midia") for o in x["options"])
+    text = str(q)
+    assert "cranio" not in text and "femur" not in text and "correct" not in text and "Crânio" not in text   # nada revela a resposta
+
+
+def test_association_media_routes_serve_files_and_hide_nothing_else(app):
+    c = anonimo(app)
+    q = c.get("/api/quizzes/sinais-imagens-esqueleto").json["questions"]
+    sinal = next(x for x in q if x["media_mode"] == "sinal_imagem")
+    imagem = next(x for x in q if x["media_mode"] == "imagem_sinal")
+    r = c.get("/" + sinal["prompt_media"]["url"])
+    assert r.status_code == 200 and r.mimetype == "video/mp4" and r.headers["Cache-Control"] == "no-store"
+    assert c.get("/" + sinal["options"][0]["media"]["url"]).mimetype in ("image/jpeg", "image/png")
+    assert c.get("/" + imagem["prompt_media"]["url"]).mimetype in ("image/jpeg", "image/png")
+    assert c.get("/" + imagem["options"][0]["media"]["url"]).mimetype == "video/mp4"
+    assert c.get("/api/quizzes/sinais-imagens-esqueleto/perguntas/999999/midia").status_code == 404
+    assert c.get(f"/api/quizzes/sinais-imagens-esqueleto/perguntas/{sinal['id']}/opcoes/999999/midia").status_code == 404
+    other = q[0]["id"] if q[0]["media_mode"] else None
+    assert other
+
+
+def test_association_grading_and_correction_names_the_term(app):
+    e = estudante(app)
+    q = e.get("/api/quizzes/sinais-imagens-esqueleto").json
+    right = {str(x["id"]): correct_for(app, x["id"]) for x in q["questions"]}
+    r = e.post("/api/quizzes/sinais-imagens-esqueleto/responder", json={"respostas": right}, headers=H).json
+    assert r["summary"]["percent"] == 100
+    d = r["questions"][0]
+    assert d["sign"]["status"] == "demonstracao" and d["image"]["alt"] and d["option_names"]
+    wrong = {str(x["id"]): [o["id"] for o in x["options"] if o["id"] not in correct_for(app, x["id"])][:1] for x in q["questions"]}
+    r = e.post("/api/quizzes/sinais-imagens-esqueleto/responder", json={"respostas": wrong}, headers=H).json
+    assert r["summary"]["score"] == 0
+    positions = set()
+    for x in q["questions"]:
+        positions.add([o["id"] for o in x["options"]].index(correct_for(app, x["id"])[0]))
+    assert len(positions) > 1   # a posição da resposta certa varia
+
+
+def correct_for(app, qid):
+    with dbm.connect(app.config["DB_PATH"]) as conn:
+        return [o["id"] for o in conn.execute("SELECT id FROM options WHERE question_id = ? AND is_correct = 1", (qid,))]
+
+
+def test_professor_creates_association_question_and_validation_rules(app):
+    p = professor(app)
+    slug = p.post("/api/conteudo/quizzes", json=QUIZ, headers=H).json["slug"]
+    add = lambda **kw: p.post(f"/api/conteudo/quizzes/{slug}/perguntas", headers=H, json={  # noqa: E731
+        "midia": "sinal_imagem", "tipo": "unica", "enunciado": "Qual imagem combina com o sinal?", "explicacao": "Veja o termo no glossário.",
+        "termo": "femur", "distratores": ["umero", "tibia"], **kw})
+    r = add()
+    assert r.status_code == 201
+    qq = r.json["questions"][0]
+    assert qq["media_mode"] == "sinal_imagem" and len(qq["options"]) == 3 and sorted(qq["option_names"].values()) == ["Fêmur", "Tíbia", "Úmero"]
+    assert add(distratores=["femur"]).status_code == 422          # o certo não pode ser distrator
+    assert add(distratores=[]).status_code == 422
+    assert add(distratores=["umero", "umero"]).status_code == 422
+    assert add(distratores=["nao-existe"]).status_code == 422
+    assert add(termo=None).status_code == 422
+    assert add(midia="outro").status_code == 422
+    assert p.put(f"/api/conteudo/quizzes/{slug}/perguntas/{qq['id']}", headers=H, json={
+        "midia": "imagem_sinal", "tipo": "unica", "enunciado": "Qual sinal combina com a imagem?", "explicacao": "Veja o termo no glossário.",
+        "termo": "femur", "distratores": ["umero"]}).json["questions"][0]["media_mode"] == "imagem_sinal"
+    with dbm.connect(app.config["DB_PATH"]) as conn:   # termo sem imagem não entra
+        conn.execute("UPDATE terms SET image_url = NULL, image_alt = NULL WHERE slug = 'tibia'")
+        conn.commit()
+    assert add().status_code == 422

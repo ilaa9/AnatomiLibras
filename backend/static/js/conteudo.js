@@ -1,5 +1,5 @@
 // Gestão de videoaulas e quizzes por professores e administradores (Sprint 4).
-import { $, el, api, announce, quemSou, ESTATICO } from "./common.js?v=0.8.1";
+import { $, el, api, announce, quemSou, ESTATICO } from "./common.js?v=0.8.2";
 
 let usuario = null;
 let sistemas = [];
@@ -237,8 +237,8 @@ function secaoPerguntas(q) {
   if (!q.questions.length) raiz.append(el("p", { class: "ajuda", text: "Este quiz ainda não tem perguntas." }));
   const ol = el("ol", {});
   for (const p of q.questions) {
-    const certas = p.options.filter((o) => p.correct.includes(o.id)).map((o) => o.text).join("; ");
-    ol.append(el("li", { class: "linha-item" }, el("strong", { text: p.prompt }), el("br"), el("span", { class: "ajuda", text: `${p.kind_label} · Correta: ${certas} · LIBRAS: ${p.libras.status === "sem_video" ? "não gravada" : p.libras.status === "validado" ? "validada" : "provisória"}${p.show_sign ? " · reconhecer o sinal" : ""}` }),
+    const certas = p.options.filter((o) => p.correct.includes(o.id)).map((o) => (p.option_names ? p.option_names[String(o.id)] : o.text)).join("; ");
+    ol.append(el("li", { class: "linha-item" }, el("strong", { text: p.prompt }), el("br"), el("span", { class: "ajuda", text: `${p.media_mode ? "Associação sinal e imagem" : p.kind_label} · Correta: ${certas} · LIBRAS: ${p.libras.status === "sem_video" ? "não gravada" : p.libras.status === "validado" ? "validada" : "provisória"}${p.show_sign ? " · reconhecer o sinal" : ""}` }),
       el("div", { class: "acoes" }, botao("Editar pergunta", () => formPergunta(q, p, raiz)),
         botao("Excluir pergunta", () => { if (confirm("Excluir esta pergunta?")) recarregar(() => chamar("DELETE", `api/conteudo/quizzes/${q.slug}/perguntas/${p.id}`), "Pergunta excluída."); }))));
   }
@@ -249,7 +249,7 @@ function secaoPerguntas(q) {
 function formPergunta(q, p, raiz) {
   const alvo = raiz.querySelector("#editor-pergunta");
   const ehVF = () => tipo.value === "verdadeiro_falso";
-  let ops = p && p.kind !== "verdadeiro_falso" ? p.options.map((o) => ({ texto: o.text, correta: p.correct.includes(o.id) })) : [{ texto: "", correta: true }, { texto: "", correta: false }];
+  let ops = p && p.kind !== "verdadeiro_falso" && !p.media_mode ? p.options.map((o) => ({ texto: o.text, correta: p.correct.includes(o.id) })) : [{ texto: "", correta: true }, { texto: "", correta: false }];
   const listaOps = el("div", { id: "lista-ops" });
   const lerOps = () => { ops = [...listaOps.querySelectorAll(".linha-item")].map((d) => ({ texto: d.querySelector(".op-texto").value, correta: d.querySelector(".op-certa").checked })); };
   const desenhar = () => listaOps.replaceChildren(...ops.map((o, i) => {
@@ -264,11 +264,21 @@ function formPergunta(q, p, raiz) {
     el("label", { class: "repetir" }, el("input", { type: "radio", name: "vf", id: "vf-f", value: "f" }), el("span", { text: "Falsa" })));
   const blocoOps = el("fieldset", { id: "grupo-ops" }, el("legend", { text: "Opções de resposta" }), listaOps,
     el("p", {}, botao("Adicionar opção", () => { lerOps(); if (ops.length < 8) ops.push({ texto: "", correta: false }); desenhar(); })));
-  const tipo = escolha("p-tipo", [["unica", "Escolha uma resposta"], ["multipla", "Marque todas as corretas"], ["verdadeiro_falso", "Verdadeiro ou falso"]], p?.kind);
-  const mostrar = () => { vf.hidden = !ehVF(); blocoOps.hidden = ehVF(); };
+  const tipo = escolha("p-tipo", [["unica", "Escolha uma resposta"], ["multipla", "Marque todas as corretas"], ["verdadeiro_falso", "Verdadeiro ou falso"],
+    ["sinal_imagem", "Associação: vê o sinal em LIBRAS, escolhe a imagem"], ["imagem_sinal", "Associação: vê a imagem, escolhe o sinal em LIBRAS"]], p?.media_mode || p?.kind);
+  const ehAssoc = () => tipo.value === "sinal_imagem" || tipo.value === "imagem_sinal";
+  const nomes = new Set(p?.option_names ? Object.values(p.option_names) : []);
+  const dist = el("fieldset", { id: "grupo-dist" }, el("legend", { text: "Alternativas erradas (termos do glossário)" }),
+    el("p", { class: "ajuda", text: "O termo escolhido acima é a resposta certa. Marque de 1 a 7 termos para as alternativas erradas. Todos precisam ter sinal e imagem no glossário." }),
+    el("div", { class: "termos-marcar" }, ...termos.map((t, i) => {
+      const c = el("input", { type: "checkbox", id: `dist-${i}`, value: t.slug, class: "marca-dist" });
+      c.checked = nomes.has(t.name) && t.slug !== p?.term?.slug;
+      return el("label", { for: `dist-${i}` }, c, el("span", { text: t.name }));
+    })));
+  const mostrar = () => { vf.hidden = !ehVF(); blocoOps.hidden = ehVF() || ehAssoc(); dist.hidden = !ehAssoc(); };
   tipo.addEventListener("change", mostrar);
   const form = el("form", { class: "editor", id: "form-pergunta", novalidate: true }, el("h4", { text: p ? "Editar pergunta" : "Nova pergunta" }),
-    campo("p-tipo", "Tipo de pergunta", tipo), campo("p-enunciado", "Enunciado", area("p-enunciado", p?.prompt, 3)), vf, blocoOps,
+    campo("p-tipo", "Tipo de pergunta", tipo), campo("p-enunciado", "Enunciado", area("p-enunciado", p?.prompt, 3)), vf, blocoOps, dist,
     campo("p-explicacao", "Explicação da resposta (aparece depois da correção)", area("p-explicacao", p?.explanation, 3)),
     campo("p-termo", "Termo do glossário (revisão e sinal)", escolha("p-termo", [["", "Nenhum"], ...termos.map((t) => [t.slug, t.name])], p?.term?.slug || ""),
       "Depois de responder, o estudante vê o sinal deste termo em LIBRAS, com a situação do sinal."),
@@ -281,7 +291,8 @@ function formPergunta(q, p, raiz) {
     e.preventDefault();
     lerOps();
     const corpo = { tipo: $("p-tipo").value, enunciado: $("p-enunciado").value, explicacao: $("p-explicacao").value, termo: $("p-termo").value || null, mostrar_sinal: $("p-mostrar-sinal").checked };
-    if (ehVF()) corpo.verdadeiro = form.querySelector("#vf-v").checked ? true : form.querySelector("#vf-f").checked ? false : null;
+    if (ehAssoc()) { corpo.midia = tipo.value; corpo.tipo = "unica"; corpo.distratores = [...form.querySelectorAll(".marca-dist:checked")].map((c) => c.value); }
+    else if (ehVF()) corpo.verdadeiro = form.querySelector("#vf-v").checked ? true : form.querySelector("#vf-f").checked ? false : null;
     else corpo.opcoes = ops;
     const r = await tentar(() => (p ? chamar("PUT", `api/conteudo/quizzes/${q.slug}/perguntas/${p.id}`, corpo) : chamar("POST", `api/conteudo/quizzes/${q.slug}/perguntas`, corpo)), "Pergunta salva.");
     if (r) { await carregarQuizzes(); editarQuiz(q.slug); }

@@ -129,6 +129,33 @@ await pr.locator("#q-publicado").check();
 await pr.click('#form-quiz button[type="submit"]');
 await pr.waitForSelector("text=Quiz salvo");
 
+await pr.click('button:has-text("Nova pergunta")');
+await pr.selectOption("#p-tipo", "sinal_imagem");
+t("tipo de associação esconde as opções de texto e mostra as alternativas por termo", await pr.locator("#grupo-ops").isHidden() && await pr.locator("#grupo-dist").isVisible());
+await pr.fill("#p-enunciado", "Veja o sinal. Qual imagem combina?");
+await pr.fill("#p-explicacao", "Confira o termo no glossário.");
+await pr.selectOption("#p-termo", "femur");
+await pr.locator("#grupo-dist input[value='umero']").check();
+await pr.locator("#grupo-dist input[value='tibia']").check();
+await pr.click('#form-pergunta button[type="submit"]');
+await pr.waitForSelector("text=Perguntas (2)");
+t("professor cria pergunta de associação sinal e imagem", true);
+
+// --- visitante: quiz de associação sinal e imagem
+const as = await nova(390);
+await as.goto(URL + "/quizzes.html#/quiz/sinais-imagens-esqueleto");
+await as.waitForSelector(".assoc-opcoes");
+t("associação: 6 perguntas com sinal e imagem", (await as.locator("fieldset").count()) === 6 && (await as.locator(".assoc-enunciado video").count()) >= 1 && (await as.locator(".assoc-enunciado img").count()) >= 1);
+t("associação: opções com imagens e vídeos", (await as.locator(".assoc-opcao img").count()) >= 4 && (await as.locator(".assoc-opcao video").count()) >= 4);
+t("associação: nome do termo não aparece antes de responder", !/Crânio|Fêmur|Úmero/.test(await as.locator("#quiz-form").innerText()));
+await as.locator(".assoc-opcao img").first().scrollIntoViewIfNeeded(); await as.waitForTimeout(800);
+const imgs = await as.locator(".assoc-opcao img").first().evaluate((i) => i.complete && i.naturalWidth > 0);
+t("associação: imagem carrega", imgs);
+for (let i = 0; i < 6; i++) await as.locator("fieldset").nth(i).locator("input").first().check();
+await as.click('button[type="submit"]');
+await as.waitForSelector(".correcao");
+t("associação: correção mostra o nome do termo", /\((Crânio|Fêmur|Úmero|Costelas|Sacro|Escápula)\)/.test(await as.locator(".correcao").innerText()));
+
 // --- administrador valida
 const a = await nova();
 await entrar(a, "admin@demo.invalid");

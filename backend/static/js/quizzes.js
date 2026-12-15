@@ -1,5 +1,5 @@
 // Quizzes (Sprint 4): lista, resolução com correção no servidor, explicações e histórico.
-import { $, el, api, announce, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.1";
+import { $, el, api, announce, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.2";
 
 const state = { quizzes: [], systems: [], system: "", lastOpened: null, user: null };
 
@@ -49,6 +49,17 @@ function blocoLibras(titulo, info, legenda) {
   return box;
 }
 
+// Sinal ou imagem usados nas perguntas de associação (sinal ↔ imagem).
+function midia(m, rotulo) {
+  if (!m) return el("p", { class: "ajuda", text: "Mídia indisponível." });
+  if (m.type === "video") {
+    const box = el("div", { class: "assoc-midia" }, el("video", { controls: true, preload: "metadata", playsinline: true, src: rel(m.url), "aria-label": rotulo }));
+    if (m.status && m.status !== "validado") box.append(el("p", { class: "ajuda", text: m.label }));
+    return box;
+  }
+  return el("div", { class: "assoc-midia" }, el("img", { src: rel(m.url), alt: m.label || rotulo, loading: "lazy" }));
+}
+
 // Na versão estática (GitHub Pages) as respostas vêm junto dos dados e a correção acontece no navegador, só para praticar.
 function corrigirLocal(quiz, respostas) {
   let pontos = 0;
@@ -57,7 +68,7 @@ function corrigirLocal(quiz, respostas) {
     const certas = [...q.correct].sort((x, y) => x - y);
     const ok = marcadas.length > 0 && marcadas.length === certas.length && certas.every((id) => marcadas.includes(id));
     if (ok) pontos++;
-    return { id: q.id, correct: ok, blank: !marcadas.length, chosen: [...marcadas].sort((x, y) => x - y), right: certas, explanation: q.explanation, term: q.term, sign: q.term_sign || null };
+    return { id: q.id, correct: ok, blank: !marcadas.length, chosen: [...marcadas].sort((x, y) => x - y), right: certas, explanation: q.explanation, term: q.term, sign: q.term_sign || null, option_names: q.option_names, image: q.term_image || null };
   });
   const percent = Math.round((100 * pontos) / quiz.questions.length);
   return { summary: { score: pontos, max: quiz.questions.length, percent, passed: percent >= quiz.pass_percent, pass_percent: quiz.pass_percent, saved: false,
@@ -73,12 +84,24 @@ async function corrigir(quiz, respostas) {
 
 function pergunta(q, indice, total) {
   const tipo = q.kind === "multipla" ? "checkbox" : "radio";
-  const opcoes = q.kind === "verdadeiro_falso" ? q.options : embaralhar(q.options);
+  const opcoes = q.kind === "verdadeiro_falso" || q.media_mode ? q.options : embaralhar(q.options);
   const fs = el("fieldset", { class: "pergunta", "data-id": String(q.id) },
     el("legend", {}, el("span", { class: "num-pergunta", text: `Pergunta ${indice} de ${total}` }), el("span", { class: "tipo-pergunta", text: q.kind_label }), el("span", { class: "enunciado", text: q.prompt })));
   if (q.sign_prompt) fs.append(blocoLibras("Assista ao sinal", q.sign_prompt, `Sinal em LIBRAS da pergunta ${indice}`));
   if (q.libras && q.libras.video_url) fs.append(blocoLibras("Esta pergunta em LIBRAS", q.libras, `Pergunta ${indice} interpretada em LIBRAS`));
   else if (q.libras) fs.append(el("p", { class: "ajuda aviso-libras", text: `LIBRAS: ${q.libras.label}.` }));
+  if (q.media_mode) {
+    fs.append(el("p", { class: "ajuda", text: q.media_label }),
+      el("div", { class: "assoc-enunciado" }, midia(q.prompt_media, `Enunciado da pergunta ${indice}`)));
+    const grade = el("div", { class: "assoc-opcoes" });
+    for (const o of opcoes) {
+      const id = `q${q.id}-o${o.id}`;
+      const input = el("input", { type: tipo, name: `q${q.id}`, id, value: String(o.id) });
+      grade.append(el("div", { class: "assoc-opcao" }, midia(o.media, o.text), el("div", { class: "opcao" }, input, el("label", { for: id, text: `Escolher a ${o.text.toLowerCase()}` }))));
+    }
+    fs.append(grade);
+    return fs;
+  }
   for (const o of opcoes) {
     const id = `q${q.id}-o${o.id}`;
     const input = el("input", { type: tipo, name: `q${q.id}`, id, value: String(o.id) });
@@ -103,15 +126,19 @@ function mostrarResultado(box, quiz, res) {
     el("p", { text: `A nota de aprovação é ${s.pass_percent}%. ${s.passed ? "Muito bem!" : "Revise os termos indicados abaixo e tente de novo, sem pressa."}` }),
     el("p", { class: s.saved ? "ok" : "ajuda", text: s.saved ? "Seu resultado foi guardado no seu painel." : s.not_saved_reason }));
   const detalhe = el("ol", { class: "correcao" });
-  const textoOpcao = (q, id) => q.options.find((o) => o.id === id)?.text;
   quiz.questions.forEach((q, i) => {
     const r = res.questions.find((x) => x.id === q.id);
+    const textoOpcao = (qq, id) => {
+      const o = qq.options.find((x) => x.id === id);
+      return qq.media_mode && r.option_names ? `${o?.text} (${r.option_names[String(id)]})` : o?.text;
+    };
     const marca = r.blank ? "– Em branco" : r.correct ? "✓ Acertou" : "✗ Errou";
     const item = el("li", { class: r.correct ? "certa" : "errada" },
       el("h3", {}, el("span", { class: "marca", text: marca }), ` — Pergunta ${i + 1}`), el("p", { class: "enunciado", text: q.prompt }),
       el("p", {}, el("strong", { text: "Sua resposta: " }), r.chosen.length ? r.chosen.map((id) => textoOpcao(q, id)).join("; ") : "nenhuma"),
       r.correct ? null : el("p", {}, el("strong", { text: "Resposta correta: " }), r.right.map((id) => textoOpcao(q, id)).join("; ")),
       el("p", { class: "explicacao", text: r.explanation }));
+    if (r.image) item.append(el("div", { class: "assoc-midia" }, el("img", { src: rel(r.image.url), alt: r.image.alt, loading: "lazy" })));
     if (r.sign) item.append(blocoLibras(`Sinal de ${r.term ? r.term.name : "o termo"} em LIBRAS`, r.sign, `Sinal em LIBRAS do termo da pergunta ${i + 1}`));
     if (r.term) item.append(el("p", {}, "Revise o termo: ", el("a", { href: `glossario.html#/termo/${encodeURIComponent(r.term.slug)}`, text: r.term.name })));
     detalhe.append(item);

@@ -66,7 +66,7 @@ async function auditar(nome, page, largura) {
 for (const largura of [1100, 390]) {
   const ctx = await browser.newContext({ viewport: { width: largura, height: 900 } });
   const p = await ctx.newPage();
-  for (const [nome, url] of [["início", "index.html"], ["atlas", "atlas.html"], ["glossário", "glossario.html"], ["termo", "glossario.html#/termo/aorta"], ["suporte", "suporte.html"], ["privacidade", "privacidade.html"], ["entrar", "entrar.html"], ["admin glossário", "admin.html"], ["videoaulas", "aulas.html"], ["videoaula", "aulas.html#/aula/esqueleto-axial"], ["quizzes", "quizzes.html"], ["quiz", "quizzes.html#/quiz/esqueleto-axial-quiz"], ["gestão (visitante)", "conteudo.html"]]) {
+  for (const [nome, url] of [["início", "index.html"], ["atlas", "atlas.html"], ["glossário", "glossario.html"], ["termo", "glossario.html#/termo/aorta"], ["suporte", "suporte.html"], ["privacidade", "privacidade.html"], ["entrar", "entrar.html"], ["admin glossário", "admin.html"], ["videoaulas", "aulas.html"], ["videoaula", "aulas.html#/aula/esqueleto-axial"], ["quizzes", "quizzes.html"], ["quiz", "quizzes.html#/quiz/esqueleto-axial-quiz"], ["quiz sinal e imagem", "quizzes.html#/quiz/sinais-imagens-esqueleto"], ["gestão (visitante)", "conteudo.html"]]) {
     await p.goto(`${URL}/${url}`);
     await p.waitForTimeout(600);
     await p.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));

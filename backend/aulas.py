@@ -12,6 +12,7 @@ Regras do produto:
 """
 import json
 import os
+import random
 import uuid
 
 from flask import Blueprint, current_app, jsonify, request, send_from_directory
@@ -40,6 +41,7 @@ QLIBRAS_LABELS = {
     "provisorio": "Pergunta em LIBRAS provisória, aguardando validação",
     "validado": "Pergunta em LIBRAS validada por pessoas surdas e especialistas",
 }
+MEDIA_MODES = {"sinal_imagem": "Veja o sinal em LIBRAS e escolha a imagem", "imagem_sinal": "Veja a imagem e escolha o sinal em LIBRAS"}
 KINDS = {"unica": "Escolha uma resposta", "multipla": "Marque todas as corretas", "verdadeiro_falso": "Verdadeiro ou falso"}
 MAX_VTT = 512 * 1024
 MAX_CHAPTERS, MAX_OBJECTIVES, MAX_LESSON_TERMS = 20, 8, 30
@@ -249,7 +251,7 @@ def _questions(conn, quiz_id):
            WHERE qu.quiz_id = ? ORDER BY qu.position, qu.id""", (quiz_id,)).fetchall()
     out = []
     for q in qs:
-        opts = conn.execute("SELECT id, text, is_correct FROM options WHERE question_id = ? ORDER BY position, id", (q["id"],)).fetchall()
+        opts = conn.execute("SELECT id, text, is_correct, term_id FROM options WHERE question_id = ? ORDER BY position, id", (q["id"],)).fetchall()
         out.append((q, opts))
     return out
 
@@ -262,6 +264,20 @@ def _term_sign(conn, term_id):
     if t is None or t["sign_status"] == "sem_video" or not t["video_url"]:
         return None
     return glossary.sign_payload(t)
+
+
+def _term_image(conn, term_id):
+    t = conn.execute("SELECT image_url, image_alt FROM terms WHERE id = ?", (term_id,)).fetchone() if term_id else None
+    return {"url": t["image_url"], "alt": t["image_alt"]} if t and t["image_url"] else None
+
+
+def _media_of(conn, term_id, kind):
+    """Mídia de um termo para as perguntas de associação: 'sinal' (vídeo + situação) ou 'imagem'."""
+    if kind == "sinal":
+        s = _term_sign(conn, term_id)
+        return {"type": "video", "url": s["video_url"], "label": s["label"], "status": s["status"]} if s else None
+    i = _term_image(conn, term_id)
+    return {"type": "imagem", "url": i["url"], "label": i["alt"]} if i else None
 
 
 def _question_libras(q):
@@ -294,6 +310,27 @@ def quiz_detail(conn, slug, u, with_answers=False, drafts=False):
     for q, opts in _questions(conn, row["id"]):
         item = {"id": q["id"], "kind": q["kind"], "kind_label": KINDS[q["kind"]], "prompt": q["prompt"],
                 "options": [{"id": o["id"], "text": o["text"]} for o in opts], "libras": _question_libras(q)}
+        if q["media_mode"] != "texto":
+            first, other = ("sinal", "imagem") if q["media_mode"] == "sinal_imagem" else ("imagem", "sinal")
+            base = f"api/quizzes/{row['slug']}/perguntas/{q['id']}"
+            pm = _media_of(conn, q["term_id"], first)
+            if pm and not with_answers:
+                pm["url"] = f"{base}/midia"
+            item["media_mode"] = q["media_mode"]
+            item["media_label"] = MEDIA_MODES[q["media_mode"]]
+            item["prompt_media"] = pm
+            opts_out = []
+            for n, o in enumerate(opts, 1):
+                m = _media_of(conn, o["term_id"], other)
+                if m and not with_answers:
+                    m["url"] = f"{base}/opcoes/{o['id']}/midia"
+                if m and m["type"] == "imagem":
+                    m["label"] = f"Imagem da opção {n}"
+                opts_out.append({"id": o["id"], "text": f"Opção {n}", "media": m})
+            item["options"] = opts_out
+            if with_answers:
+                item["option_names"] = {str(o["id"]): o["text"] for o in opts}
+                item["term_image"] = _term_image(conn, q["term_id"])
         if q["show_sign"]:
             sign = _term_sign(conn, q["term_id"])
             if sign:  # nas rotas públicas o vídeo vem por uma rota própria, para a URL não revelar o termo
@@ -337,6 +374,9 @@ def grade(conn, row, answers):
             "term": {"slug": q["term_slug"], "name": q["term_name"]} if q["term_slug"] else None,
             "sign": _term_sign(conn, q["term_id"]),
         })
+        if q["media_mode"] != "texto":
+            detail[-1]["option_names"] = {str(o["id"]): o["text"] for o in opts}
+            detail[-1]["image"] = _term_image(conn, q["term_id"])
     return score, len(questions), detail
 
 
@@ -356,6 +396,39 @@ def api_quiz(slug):
     return jsonify(quiz_detail(get_db(), slug, contas.current_user()))
 
 
+def _send_media(url):
+    if url.startswith("/media/"):
+        resp = send_from_directory(current_app.config["UPLOAD_DIR"], os.path.basename(url), conditional=True)
+    else:
+        resp = send_from_directory(current_app.static_folder, url.replace("/static/", "", 1).lstrip("/"), conditional=True)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp.get("/api/quizzes/<slug>/perguntas/<int:qid>/midia")
+def question_media(slug, qid):
+    """Sinal ou imagem do enunciado de uma pergunta de associação (rota própria: o endereço não revela o termo)."""
+    conn, u = get_db(), contas.current_user()
+    row = _quiz_row(conn, slug, u)
+    q = conn.execute("SELECT * FROM questions WHERE id = ? AND quiz_id = ? AND media_mode != 'texto'", (qid, row["id"])).fetchone()
+    m = _media_of(conn, q["term_id"], "sinal" if q["media_mode"] == "sinal_imagem" else "imagem") if q else None
+    if m is None:
+        fail("Mídia não encontrada.", 404)
+    return _send_media(m["url"])
+
+
+@bp.get("/api/quizzes/<slug>/perguntas/<int:qid>/opcoes/<int:oid>/midia")
+def option_media(slug, qid, oid):
+    conn, u = get_db(), contas.current_user()
+    row = _quiz_row(conn, slug, u)
+    q = conn.execute("SELECT * FROM questions WHERE id = ? AND quiz_id = ? AND media_mode != 'texto'", (qid, row["id"])).fetchone()
+    o = conn.execute("SELECT term_id FROM options WHERE id = ? AND question_id = ?", (oid, qid)).fetchone() if q else None
+    m = _media_of(conn, o["term_id"], "imagem" if q["media_mode"] == "sinal_imagem" else "sinal") if o else None
+    if m is None:
+        fail("Mídia não encontrada.", 404)
+    return _send_media(m["url"])
+
+
 @bp.get("/api/quizzes/<slug>/perguntas/<int:qid>/sinal")
 def question_sign(slug, qid):
     """Vídeo do sinal de uma pergunta "reconheça o sinal". Vai por esta rota para o endereço não revelar a resposta."""
@@ -365,13 +438,7 @@ def question_sign(slug, qid):
     sign = _term_sign(conn, q["term_id"]) if q else None
     if sign is None:
         fail("Sinal não encontrado.", 404)
-    url = sign["video_url"]
-    if url.startswith("/media/"):
-        resp = send_from_directory(current_app.config["UPLOAD_DIR"], os.path.basename(url), conditional=True)
-    else:
-        resp = send_from_directory(current_app.static_folder, url.replace("/static/", "", 1).lstrip("/"), conditional=True)
-    resp.headers["Cache-Control"] = "no-store"
-    return resp
+    return _send_media(sign["video_url"])
 
 
 @bp.post("/api/quizzes/<slug>/responder")
@@ -761,6 +828,11 @@ def delete_quiz(slug):
 
 def _parse_question(conn, data):
     kind = data.get("tipo")
+    mode = data.get("midia", "texto")
+    if mode != "texto" and mode not in MEDIA_MODES:
+        fail("Tipo de associação inválido: use sinal_imagem ou imagem_sinal.", 422)
+    if mode != "texto":
+        kind = "unica"
     if kind not in KINDS:
         fail("Tipo de pergunta inválido: use unica, multipla ou verdadeiro_falso.", 422)
     prompt = text(data, "enunciado", "o enunciado", 5, 500)
@@ -780,6 +852,25 @@ def _parse_question(conn, data):
         sign = _term_sign(conn, term_id)
         if sign is None or sign["status"] == "demonstracao":
             fail("Esse termo ainda não tem um sinal enviado (provisório ou validado). Vídeo de demonstração não pode ser usado como pergunta.", 422)
+    if mode != "texto":
+        if term_id is None:
+            fail("Escolha o termo da resposta certa (o sinal e a imagem dele serão usados).", 422)
+        others = data.get("distratores")
+        if not isinstance(others, list) or not (1 <= len(others) <= MAX_OPTIONS - 1) or len(set(others)) != len(others):
+            fail(f"Escolha de 1 a {MAX_OPTIONS - 1} termos diferentes como alternativas erradas.", 422)
+        main = conn.execute("SELECT slug FROM terms WHERE id = ?", (term_id,)).fetchone()["slug"]
+        if main in others:
+            fail("O termo certo não pode estar entre as alternativas erradas.", 422)
+        options = []
+        for slug_ in [main, *others]:
+            t = conn.execute("SELECT id, name_pt FROM terms WHERE slug = ?", (slug_,)).fetchone()
+            if t is None:
+                fail("Termo do glossário não encontrado entre as alternativas.", 422)
+            if _term_sign(conn, t["id"]) is None or _term_image(conn, t["id"]) is None:
+                fail(f"O termo “{t['name_pt']}” precisa ter sinal e imagem no glossário para entrar em uma pergunta de associação.", 422)
+            options.append((t["name_pt"], slug_ == main, t["id"]))
+        random.shuffle(options)   # a resposta certa não fica sempre na primeira posição
+        return kind, prompt, explanation, term_id, options, 0, mode
     if kind == "verdadeiro_falso":
         value = data.get("verdadeiro")
         if not isinstance(value, bool):
@@ -802,13 +893,14 @@ def _parse_question(conn, data):
             fail("Pergunta de escolha única precisa de exatamente 1 opção correta.", 422)
         if kind == "multipla" and not (1 <= right < len(options)):
             fail("Pergunta de múltipla escolha precisa de pelo menos 1 opção correta e pelo menos 1 incorreta.", 422)
-    return kind, prompt, explanation, term_id, options, int(show_sign)
+    return kind, prompt, explanation, term_id, options, int(show_sign), "texto"
 
 
 def _write_question(conn, qid, options):
     conn.execute("DELETE FROM options WHERE question_id = ?", (qid,))
-    for i, (t, c) in enumerate(options, 1):
-        conn.execute("INSERT INTO options (question_id, position, text, is_correct) VALUES (?,?,?,?)", (qid, i, t, int(c)))
+    for i, opt in enumerate(options, 1):
+        t, c, term = (*opt, None)[:3]
+        conn.execute("INSERT INTO options (question_id, position, text, is_correct, term_id) VALUES (?,?,?,?,?)", (qid, i, t, int(c), term))
 
 
 @bp.post("/api/conteudo/quizzes/<slug>/perguntas")
@@ -817,10 +909,10 @@ def add_question(slug):
     row = _editable_quiz(conn, slug, u)
     if conn.execute("SELECT COUNT(*) FROM questions WHERE quiz_id = ?", (row["id"],)).fetchone()[0] >= MAX_QUESTIONS:
         fail(f"Um quiz pode ter no máximo {MAX_QUESTIONS} perguntas.", 409)
-    kind, prompt, explanation, term_id, options, show_sign = _parse_question(conn, contas.body())
+    kind, prompt, explanation, term_id, options, show_sign, mode = _parse_question(conn, contas.body())
     pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM questions WHERE quiz_id = ?", (row["id"],)).fetchone()[0]
-    cur = conn.execute("INSERT INTO questions (quiz_id, position, kind, prompt, explanation, term_id, show_sign) VALUES (?,?,?,?,?,?,?)",
-                       (row["id"], pos, kind, prompt, explanation, term_id, show_sign))
+    cur = conn.execute("INSERT INTO questions (quiz_id, position, kind, prompt, explanation, term_id, show_sign, media_mode) VALUES (?,?,?,?,?,?,?,?)",
+                       (row["id"], pos, kind, prompt, explanation, term_id, show_sign, mode))
     _write_question(conn, cur.lastrowid, options)
     conn.execute("UPDATE quizzes SET updated_at = ? WHERE id = ?", (iso(now()), row["id"]))
     conn.commit()
@@ -841,8 +933,9 @@ def update_question(slug, qid):
     u, conn = staff(), get_db()
     row = _editable_quiz(conn, slug, u)
     _question_of(conn, row, qid)
-    kind, prompt, explanation, term_id, options, show_sign = _parse_question(conn, contas.body())
-    conn.execute("UPDATE questions SET kind=?, prompt=?, explanation=?, term_id=?, show_sign=? WHERE id=?", (kind, prompt, explanation, term_id, show_sign, qid))
+    kind, prompt, explanation, term_id, options, show_sign, mode = _parse_question(conn, contas.body())
+    conn.execute("UPDATE questions SET kind=?, prompt=?, explanation=?, term_id=?, show_sign=?, media_mode=? WHERE id=?",
+                 (kind, prompt, explanation, term_id, show_sign, mode, qid))
     _write_question(conn, qid, options)
     conn.execute("UPDATE quizzes SET updated_at = ? WHERE id = ?", (iso(now()), row["id"]))
     conn.commit()
@@ -977,6 +1070,7 @@ def api_class_activities():
 def seed_aulas(conn):
     """Cadastra as videoaulas e os quizzes da plataforma (idempotente: só roda com a tabela vazia)."""
     if conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]:
+        seed_sinais(conn)
         return
     stamp = iso(now())
     term_id = {r["slug"]: r["id"] for r in conn.execute("SELECT id, slug FROM terms")}
@@ -1009,6 +1103,47 @@ def seed_aulas(conn):
                                (qcur.lastrowid, pos, kind, prompt, explanation, term_id.get(term))).lastrowid
             options = [("Verdadeiro", opts), ("Falso", not opts)] if kind == "verdadeiro_falso" else [(t, bool(c)) for t, c in opts]
             _write_question(conn, qid, options)
+    conn.commit()
+    seed_sinais(conn)
+
+
+# Quizzes de associação entre o sinal em LIBRAS e a imagem do termo (um por sistema). Vídeos de DEMONSTRAÇÃO: não são sinais.
+SINAIS_QUIZZES = [
+    ("esqueletico", "sinais-imagens-esqueleto", "Sinais e imagens: esqueleto",
+     ["cranio", "femur", "umero", "costelas", "sacro", "escapula", "tibia", "clavicula"]),
+    ("muscular", "sinais-imagens-musculos", "Sinais e imagens: músculos",
+     ["biceps-braquial", "deltoide", "peitoral-maior", "gastrocnemio", "quadriceps-femoral", "reto-do-abdome"]),
+    ("cardiovascular", "sinais-imagens-coracao-vasos", "Sinais e imagens: coração e vasos",
+     ["aorta", "coracao", "veia-cava-superior", "veia-cava-inferior", "arteria-femoral", "arterias-iliacas-comuns"]),
+]
+
+
+def seed_sinais(conn):
+    """Cria os quizzes de associação sinal ↔ imagem (idempotente, por slug). Só usa termos que têm sinal e imagem."""
+    stamp = iso(now())
+    system_id = {r["slug"]: r["id"] for r in conn.execute("SELECT id, slug FROM systems")}
+    terms = {r["slug"]: r for r in conn.execute("SELECT id, slug, name_pt FROM terms")}
+    for system, slug, title, slugs in SINAIS_QUIZZES:
+        if conn.execute("SELECT 1 FROM quizzes WHERE slug = ?", (slug,)).fetchone():
+            continue
+        ok = [s for s in slugs if s in terms and _term_sign(conn, terms[s]["id"]) and _term_image(conn, terms[s]["id"])]
+        if len(ok) < 4:
+            continue
+        qid_quiz = conn.execute(
+            """INSERT INTO quizzes (slug, title, description, system_id, lesson_id, pass_percent, shuffle, institution_id, published, created_at, updated_at)
+               VALUES (?,?,?,?,NULL,60,1,NULL,1,?,?)""",
+            (slug, title, "Ligue o sinal em LIBRAS do termo à imagem dele, e a imagem ao sinal. Os vídeos de hoje são de demonstração: mostram o nome do termo, mas não são sinais em LIBRAS.", system_id[system], stamp, stamp)).lastrowid
+        for pos, main in enumerate(ok[:6], 1):
+            mode = "sinal_imagem" if pos % 2 else "imagem_sinal"
+            others = [s for s in ok if s != main]
+            others = [others[(ok.index(main) + k) % len(others)] for k in range(1, 4)]
+            prompt = "Veja o sinal em LIBRAS. Qual imagem representa o mesmo termo?" if mode == "sinal_imagem" else "Veja a imagem. Qual sinal em LIBRAS representa o mesmo termo?"
+            qid = conn.execute(
+                "INSERT INTO questions (quiz_id, position, kind, prompt, explanation, term_id, media_mode) VALUES (?,?,?,?,?,?,?)",
+                (qid_quiz, pos, "unica", prompt, f"O termo correto é “{terms[main]['name_pt']}”. Veja o sinal e a imagem dele no glossário.", terms[main]["id"], mode)).lastrowid
+            order = others[:]
+            order.insert((pos * 3) % 4, main)   # a resposta certa muda de posição de uma pergunta para a outra
+            _write_question(conn, qid, [(terms[s]["name_pt"], s == main, terms[s]["id"]) for s in order])
     conn.commit()
 
 
