@@ -1,4 +1,4 @@
-import { $, el, api, announce, ESTATICO } from "./common.js?v=0.8.2";
+import { $, el, api, announce, ESTATICO } from "./common.js?v=0.8.3";
 
 let token = ""; // fica só na memória da página: não é gravado no navegador
 let current = null; // termo aberto (detalhe da API)

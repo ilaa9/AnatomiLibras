@@ -1,5 +1,6 @@
 // Quizzes (Sprint 4): lista, resolução com correção no servidor, explicações e histórico.
-import { $, el, api, announce, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.2";
+import { AtlasViewer } from "./viewer.js?v=0.8.3";
+import { $, el, api, announce, enviar, quemSou, ESTATICO } from "./common.js?v=0.8.3";
 
 const state = { quizzes: [], systems: [], system: "", lastOpened: null, user: null };
 
@@ -50,8 +51,27 @@ function blocoLibras(titulo, info, legenda) {
 }
 
 // Sinal ou imagem usados nas perguntas de associação (sinal ↔ imagem).
+// Modelo 3D do atlas com a estrutura da pergunta destacada (nomes anonimizados pelo servidor). Gira, aproxima e funciona com teclado.
+function modelo3d(m, rotulo) {
+  const canvas = el("canvas", { tabindex: "0", role: "img", "aria-label": `${rotulo}: modelo 3D com uma estrutura destacada. Use as setas para girar.` });
+  const viewer = new AtlasViewer(canvas);
+  const box = el("div", { class: "assoc-3d" }, canvas);
+  const b = (txt, fn, aria) => { const x = el("button", { type: "button", class: "mini", "aria-label": aria, text: txt }); x.addEventListener("click", fn); return x; };
+  box.append(el("div", { class: "assoc-3d-botoes", role: "group", "aria-label": "Controles do modelo 3D" },
+    b("↶", () => viewer.rotate(-0.3, 0), "Girar para a esquerda"), b("↷", () => viewer.rotate(0.3, 0), "Girar para a direita"),
+    b("+", () => viewer.zoom(0.8), "Aproximar"), b("−", () => viewer.zoom(1.25), "Afastar"), b("Restaurar", () => viewer.resetView(), "Restaurar a vista")));
+  canvas.addEventListener("keydown", (e) => {
+    const k = { ArrowLeft: () => viewer.rotate(-0.2, 0), ArrowRight: () => viewer.rotate(0.2, 0), ArrowUp: () => viewer.rotate(0, -0.2), ArrowDown: () => viewer.rotate(0, 0.2), "+": () => viewer.zoom(0.85), "-": () => viewer.zoom(1.18) }[e.key];
+    if (k) { e.preventDefault(); k(); }
+  });
+  api("/" + m.url.replace(/^\//, "")).then((d) => { viewer.setStructures(d.structures); viewer.resetView(); viewer.select(d.target); })
+    .catch(() => box.prepend(el("p", { class: "erro", text: "Não foi possível carregar o modelo 3D." })));
+  return box;
+}
+
 function midia(m, rotulo) {
   if (!m) return el("p", { class: "ajuda", text: "Mídia indisponível." });
+  if (m.type === "modelo") return modelo3d(m, rotulo);
   if (m.type === "video") {
     const box = el("div", { class: "assoc-midia" }, el("video", { controls: true, preload: "metadata", playsinline: true, src: rel(m.url), "aria-label": rotulo }));
     if (m.status && m.status !== "validado") box.append(el("p", { class: "ajuda", text: m.label }));
@@ -91,13 +111,14 @@ function pergunta(q, indice, total) {
   if (q.libras && q.libras.video_url) fs.append(blocoLibras("Esta pergunta em LIBRAS", q.libras, `Pergunta ${indice} interpretada em LIBRAS`));
   else if (q.libras) fs.append(el("p", { class: "ajuda aviso-libras", text: `LIBRAS: ${q.libras.label}.` }));
   if (q.media_mode) {
-    fs.append(el("p", { class: "ajuda", text: q.media_label }),
-      el("div", { class: "assoc-enunciado" }, midia(q.prompt_media, `Enunciado da pergunta ${indice}`)));
+    fs.append(el("p", { class: "ajuda", text: q.media_label }));
+    if (q.prompt_media) fs.append(el("div", { class: "assoc-enunciado" }, midia(q.prompt_media, `Enunciado da pergunta ${indice}`)));
     const grade = el("div", { class: "assoc-opcoes" });
     for (const o of opcoes) {
       const id = `q${q.id}-o${o.id}`;
       const input = el("input", { type: tipo, name: `q${q.id}`, id, value: String(o.id) });
-      grade.append(el("div", { class: "assoc-opcao" }, midia(o.media, o.text), el("div", { class: "opcao" }, input, el("label", { for: id, text: `Escolher a ${o.text.toLowerCase()}` }))));
+      const escolher = o.media ? `Escolher a ${o.text.toLowerCase()}` : o.text;
+      grade.append(el("div", { class: o.media ? "assoc-opcao" : "assoc-opcao assoc-texto" }, o.media ? midia(o.media, o.text) : null, el("div", { class: "opcao" }, input, el("label", { for: id, text: escolher }))));
     }
     fs.append(grade);
     return fs;
@@ -130,7 +151,7 @@ function mostrarResultado(box, quiz, res) {
     const r = res.questions.find((x) => x.id === q.id);
     const textoOpcao = (qq, id) => {
       const o = qq.options.find((x) => x.id === id);
-      return qq.media_mode && r.option_names ? `${o?.text} (${r.option_names[String(id)]})` : o?.text;
+      return qq.media_mode && r.option_names && o?.media ? `${o.text} (${r.option_names[String(id)]})` : o?.text;
     };
     const marca = r.blank ? "– Em branco" : r.correct ? "✓ Acertou" : "✗ Errou";
     const item = el("li", { class: r.correct ? "certa" : "errada" },

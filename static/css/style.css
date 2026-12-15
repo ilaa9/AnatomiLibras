@@ -539,3 +539,8 @@ a:hover { color: var(--primaria-escura); }
 .assoc-midia img, .assoc-midia video { width: 100%; max-height: 13rem; object-fit: contain; border-radius: 10px; background: #f3efff; display: block; }
 .assoc-midia video { background: #000; }
 .assoc-opcao .opcao { margin-top: .4rem; }
+
+.assoc-3d canvas { height: 16rem; min-height: 14rem; border-radius: 12px; }
+.assoc-3d-botoes { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
+.assoc-enunciado:has(.assoc-3d) { max-width: 30rem; }
+.assoc-texto { display: flex; align-items: center; }

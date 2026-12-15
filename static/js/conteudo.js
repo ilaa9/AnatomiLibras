@@ -1,5 +1,5 @@
 // Gestão de videoaulas e quizzes por professores e administradores (Sprint 4).
-import { $, el, api, announce, quemSou, ESTATICO } from "./common.js?v=0.8.2";
+import { $, el, api, announce, quemSou, ESTATICO } from "./common.js?v=0.8.3";
 
 let usuario = null;
 let sistemas = [];
@@ -238,7 +238,7 @@ function secaoPerguntas(q) {
   const ol = el("ol", {});
   for (const p of q.questions) {
     const certas = p.options.filter((o) => p.correct.includes(o.id)).map((o) => (p.option_names ? p.option_names[String(o.id)] : o.text)).join("; ");
-    ol.append(el("li", { class: "linha-item" }, el("strong", { text: p.prompt }), el("br"), el("span", { class: "ajuda", text: `${p.media_mode ? "Associação sinal e imagem" : p.kind_label} · Correta: ${certas} · LIBRAS: ${p.libras.status === "sem_video" ? "não gravada" : p.libras.status === "validado" ? "validada" : "provisória"}${p.show_sign ? " · reconhecer o sinal" : ""}` }),
+    ol.append(el("li", { class: "linha-item" }, el("strong", { text: p.prompt }), el("br"), el("span", { class: "ajuda", text: `${p.media_mode ? "Sinal, termo e 3D" : p.kind_label} · Correta: ${certas} · LIBRAS: ${p.libras.status === "sem_video" ? "não gravada" : p.libras.status === "validado" ? "validada" : "provisória"}${p.show_sign ? " · reconhecer o sinal" : ""}` }),
       el("div", { class: "acoes" }, botao("Editar pergunta", () => formPergunta(q, p, raiz)),
         botao("Excluir pergunta", () => { if (confirm("Excluir esta pergunta?")) recarregar(() => chamar("DELETE", `api/conteudo/quizzes/${q.slug}/perguntas/${p.id}`), "Pergunta excluída."); }))));
   }
@@ -265,11 +265,13 @@ function formPergunta(q, p, raiz) {
   const blocoOps = el("fieldset", { id: "grupo-ops" }, el("legend", { text: "Opções de resposta" }), listaOps,
     el("p", {}, botao("Adicionar opção", () => { lerOps(); if (ops.length < 8) ops.push({ texto: "", correta: false }); desenhar(); })));
   const tipo = escolha("p-tipo", [["unica", "Escolha uma resposta"], ["multipla", "Marque todas as corretas"], ["verdadeiro_falso", "Verdadeiro ou falso"],
-    ["sinal_imagem", "Associação: vê o sinal em LIBRAS, escolhe a imagem"], ["imagem_sinal", "Associação: vê a imagem, escolhe o sinal em LIBRAS"]], p?.media_mode || p?.kind);
-  const ehAssoc = () => tipo.value === "sinal_imagem" || tipo.value === "imagem_sinal";
+    ["sinal_termo", "Sinal e termo: vê o sinal em LIBRAS, escolhe o termo"], ["termo_sinal", "Sinal e termo: lê o termo, escolhe o sinal em LIBRAS"],
+    ["modelo_termo", "Modelo 3D: vê a estrutura destacada, escolhe o termo"], ["modelo_sinal", "Modelo 3D: vê a estrutura destacada, escolhe o sinal em LIBRAS"],
+    ["sinal_imagem", "Imagem: vê o sinal em LIBRAS, escolhe a imagem"], ["imagem_sinal", "Imagem: vê a imagem, escolhe o sinal em LIBRAS"]], p?.media_mode || p?.kind);
+  const ehAssoc = () => !["unica", "multipla", "verdadeiro_falso"].includes(tipo.value);
   const nomes = new Set(p?.option_names ? Object.values(p.option_names) : []);
   const dist = el("fieldset", { id: "grupo-dist" }, el("legend", { text: "Alternativas erradas (termos do glossário)" }),
-    el("p", { class: "ajuda", text: "O termo escolhido acima é a resposta certa. Marque de 1 a 7 termos para as alternativas erradas. Todos precisam ter sinal e imagem no glossário." }),
+    el("p", { class: "ajuda", text: "O termo escolhido acima é a resposta certa. Marque de 1 a 7 termos para as alternativas erradas. Cada termo precisa ter o que a pergunta usa: sinal, imagem ou estrutura no atlas 3D." }),
     el("div", { class: "termos-marcar" }, ...termos.map((t, i) => {
       const c = el("input", { type: "checkbox", id: `dist-${i}`, value: t.slug, class: "marca-dist" });
       c.checked = nomes.has(t.name) && t.slug !== p?.term?.slug;
