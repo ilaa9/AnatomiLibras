@@ -41,7 +41,15 @@ QLIBRAS_LABELS = {
     "provisorio": "Pergunta em LIBRAS provisória, aguardando validação",
     "validado": "Pergunta em LIBRAS validada por pessoas surdas e especialistas",
 }
-MEDIA_MODES = {"sinal_imagem": "Veja o sinal em LIBRAS e escolha a imagem", "imagem_sinal": "Veja a imagem e escolha o sinal em LIBRAS"}
+# modo → (o que aparece no enunciado, o que são as alternativas, instrução). "modelo" é a estrutura destacada no atlas 3D.
+MEDIA_MODES = {
+    "sinal_termo": ("sinal", "termo", "Veja o sinal em LIBRAS e escolha o termo"),
+    "termo_sinal": ("termo", "sinal", "Leia o termo e escolha o sinal em LIBRAS"),
+    "modelo_termo": ("modelo", "termo", "Observe a estrutura destacada no modelo 3D e escolha o termo"),
+    "modelo_sinal": ("modelo", "sinal", "Observe a estrutura destacada no modelo 3D e escolha o sinal em LIBRAS"),
+    "sinal_imagem": ("sinal", "imagem", "Veja o sinal em LIBRAS e escolha a imagem"),
+    "imagem_sinal": ("imagem", "sinal", "Veja a imagem e escolha o sinal em LIBRAS"),
+}
 KINDS = {"unica": "Escolha uma resposta", "multipla": "Marque todas as corretas", "verdadeiro_falso": "Verdadeiro ou falso"}
 MAX_VTT = 512 * 1024
 MAX_CHAPTERS, MAX_OBJECTIVES, MAX_LESSON_TERMS = 20, 8, 30
@@ -271,11 +279,27 @@ def _term_image(conn, term_id):
     return {"url": t["image_url"], "alt": t["image_alt"]} if t and t["image_url"] else None
 
 
+def _term_structure(conn, term_id):
+    return conn.execute("SELECT id, slug, system_id FROM structures WHERE term_id = ? ORDER BY position LIMIT 1", (term_id,)).fetchone() if term_id else None
+
+
+def _anon_model(conn, term_id):
+    """Modelo 3D do sistema com a estrutura do termo para destacar. Nomes e códigos anonimizados: nada revela a resposta."""
+    st = _term_structure(conn, term_id)
+    rows = conn.execute("SELECT id, color, geometry FROM structures WHERE system_id = ? ORDER BY position", (st["system_id"],)).fetchall()
+    return {"target": f"e{st['id']}", "structures": [{"slug": f"e{r['id']}", "name": "Estrutura", "color": r["color"], "geometry": json.loads(r["geometry"])} for r in rows]}
+
+
 def _media_of(conn, term_id, kind):
     """Mídia de um termo para as perguntas de associação: 'sinal' (vídeo + situação) ou 'imagem'."""
     if kind == "sinal":
         s = _term_sign(conn, term_id)
         return {"type": "video", "url": s["video_url"], "label": s["label"], "status": s["status"]} if s else None
+    if kind == "modelo":
+        return {"type": "modelo", "url": None, "label": "Modelo 3D com a estrutura destacada"} if _term_structure(conn, term_id) else None
+    if kind == "termo":
+        t = conn.execute("SELECT name_pt FROM terms WHERE id = ?", (term_id,)).fetchone()
+        return {"type": "texto", "url": None, "label": t["name_pt"]} if t else None
     i = _term_image(conn, term_id)
     return {"type": "imagem", "url": i["url"], "label": i["alt"]} if i else None
 
@@ -311,16 +335,21 @@ def quiz_detail(conn, slug, u, with_answers=False, drafts=False):
         item = {"id": q["id"], "kind": q["kind"], "kind_label": KINDS[q["kind"]], "prompt": q["prompt"],
                 "options": [{"id": o["id"], "text": o["text"]} for o in opts], "libras": _question_libras(q)}
         if q["media_mode"] != "texto":
-            first, other = ("sinal", "imagem") if q["media_mode"] == "sinal_imagem" else ("imagem", "sinal")
+            first, other, label = MEDIA_MODES[q["media_mode"]]
             base = f"api/quizzes/{row['slug']}/perguntas/{q['id']}"
             pm = _media_of(conn, q["term_id"], first)
-            if pm and not with_answers:
+            if pm and first == "modelo":
+                pm["url"] = f"{base}/modelo"
+            elif pm and first in ("sinal", "imagem") and not with_answers:
                 pm["url"] = f"{base}/midia"
             item["media_mode"] = q["media_mode"]
-            item["media_label"] = MEDIA_MODES[q["media_mode"]]
-            item["prompt_media"] = pm
+            item["media_label"] = label
+            item["prompt_media"] = None if first == "termo" else pm   # o próprio enunciado já traz o termo
             opts_out = []
             for n, o in enumerate(opts, 1):
+                if other == "termo":
+                    opts_out.append({"id": o["id"], "text": o["text"], "media": None})
+                    continue
                 m = _media_of(conn, o["term_id"], other)
                 if m and not with_answers:
                     m["url"] = f"{base}/opcoes/{o['id']}/midia"
@@ -411,10 +440,24 @@ def question_media(slug, qid):
     conn, u = get_db(), contas.current_user()
     row = _quiz_row(conn, slug, u)
     q = conn.execute("SELECT * FROM questions WHERE id = ? AND quiz_id = ? AND media_mode != 'texto'", (qid, row["id"])).fetchone()
-    m = _media_of(conn, q["term_id"], "sinal" if q["media_mode"] == "sinal_imagem" else "imagem") if q else None
+    first = MEDIA_MODES[q["media_mode"]][0] if q else None
+    m = _media_of(conn, q["term_id"], first) if first in ("sinal", "imagem") else None
     if m is None:
         fail("Mídia não encontrada.", 404)
     return _send_media(m["url"])
+
+
+@bp.get("/api/quizzes/<slug>/perguntas/<int:qid>/modelo")
+def question_model(slug, qid):
+    """Modelo 3D (anonimizado) das perguntas em que a estrutura aparece destacada."""
+    conn, u = get_db(), contas.current_user()
+    row = _quiz_row(conn, slug, u)
+    q = conn.execute("SELECT * FROM questions WHERE id = ? AND quiz_id = ? AND media_mode != 'texto'", (qid, row["id"])).fetchone()
+    if q is None or MEDIA_MODES[q["media_mode"]][0] != "modelo" or _term_structure(conn, q["term_id"]) is None:
+        fail("Modelo 3D não encontrado.", 404)
+    resp = jsonify(_anon_model(conn, q["term_id"]))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @bp.get("/api/quizzes/<slug>/perguntas/<int:qid>/opcoes/<int:oid>/midia")
@@ -423,7 +466,8 @@ def option_media(slug, qid, oid):
     row = _quiz_row(conn, slug, u)
     q = conn.execute("SELECT * FROM questions WHERE id = ? AND quiz_id = ? AND media_mode != 'texto'", (qid, row["id"])).fetchone()
     o = conn.execute("SELECT term_id FROM options WHERE id = ? AND question_id = ?", (oid, qid)).fetchone() if q else None
-    m = _media_of(conn, o["term_id"], "imagem" if q["media_mode"] == "sinal_imagem" else "sinal") if o else None
+    other = MEDIA_MODES[q["media_mode"]][1] if q else None
+    m = _media_of(conn, o["term_id"], other) if o and other in ("sinal", "imagem") else None
     if m is None:
         fail("Mídia não encontrada.", 404)
     return _send_media(m["url"])
@@ -830,7 +874,7 @@ def _parse_question(conn, data):
     kind = data.get("tipo")
     mode = data.get("midia", "texto")
     if mode != "texto" and mode not in MEDIA_MODES:
-        fail("Tipo de associação inválido: use sinal_imagem ou imagem_sinal.", 422)
+        fail("Tipo de pergunta inválido: use " + ", ".join(MEDIA_MODES) + ".", 422)
     if mode != "texto":
         kind = "unica"
     if kind not in KINDS:
@@ -866,8 +910,11 @@ def _parse_question(conn, data):
             t = conn.execute("SELECT id, name_pt FROM terms WHERE slug = ?", (slug_,)).fetchone()
             if t is None:
                 fail("Termo do glossário não encontrado entre as alternativas.", 422)
-            if _term_sign(conn, t["id"]) is None or _term_image(conn, t["id"]) is None:
-                fail(f"O termo “{t['name_pt']}” precisa ter sinal e imagem no glossário para entrar em uma pergunta de associação.", 422)
+            first, other, _ = MEDIA_MODES[mode]
+            need = {first if slug_ == main else other}
+            if not all(_media_of(conn, t["id"], k) for k in need if k != "termo"):
+                names = {"sinal": "sinal", "imagem": "imagem", "modelo": "estrutura no atlas 3D"}
+                fail(f"O termo “{t['name_pt']}” precisa ter {names[next(iter(need))]} no glossário para entrar nesta pergunta.", 422)
             options.append((t["name_pt"], slug_ == main, t["id"]))
         random.shuffle(options)   # a resposta certa não fica sempre na primeira posição
         return kind, prompt, explanation, term_id, options, 0, mode
@@ -1107,40 +1154,55 @@ def seed_aulas(conn):
     seed_sinais(conn)
 
 
-# Quizzes de associação entre o sinal em LIBRAS e a imagem do termo (um por sistema). Vídeos de DEMONSTRAÇÃO: não são sinais.
+# Quizzes sobre o sinal e o termo, em vídeo e em 3D (um por sistema). Vídeos de DEMONSTRAÇÃO: não são sinais em LIBRAS.
+SINAIS_ORDEM = ["sinal_termo", "termo_sinal", "modelo_termo", "modelo_sinal", "sinal_imagem", "imagem_sinal"]
+SINAIS_ENUNCIADOS = {
+    "sinal_termo": "Veja o sinal em LIBRAS. Qual é o termo?",
+    "termo_sinal": "Qual sinal em LIBRAS representa o termo “{nome}”?",
+    "modelo_termo": "Observe a estrutura destacada no modelo 3D. Qual é o termo?",
+    "modelo_sinal": "Observe a estrutura destacada no modelo 3D. Qual sinal em LIBRAS representa esse termo?",
+    "sinal_imagem": "Veja o sinal em LIBRAS. Qual imagem representa o mesmo termo?",
+    "imagem_sinal": "Veja a imagem. Qual sinal em LIBRAS representa o mesmo termo?",
+}
 SINAIS_QUIZZES = [
-    ("esqueletico", "sinais-imagens-esqueleto", "Sinais e imagens: esqueleto",
+    ("esqueletico", "sinais-termos-esqueleto", "Sinal, termo e 3D: esqueleto",
      ["cranio", "femur", "umero", "costelas", "sacro", "escapula", "tibia", "clavicula"]),
-    ("muscular", "sinais-imagens-musculos", "Sinais e imagens: músculos",
+    ("muscular", "sinais-termos-musculos", "Sinal, termo e 3D: músculos",
      ["biceps-braquial", "deltoide", "peitoral-maior", "gastrocnemio", "quadriceps-femoral", "reto-do-abdome"]),
-    ("cardiovascular", "sinais-imagens-coracao-vasos", "Sinais e imagens: coração e vasos",
+    ("cardiovascular", "sinais-termos-coracao-vasos", "Sinal, termo e 3D: coração e vasos",
      ["aorta", "coracao", "veia-cava-superior", "veia-cava-inferior", "arteria-femoral", "arterias-iliacas-comuns"]),
 ]
+SINAIS_ANTIGOS = ["sinais-imagens-esqueleto", "sinais-imagens-musculos", "sinais-imagens-coracao-vasos"]
 
 
 def seed_sinais(conn):
-    """Cria os quizzes de associação sinal ↔ imagem (idempotente, por slug). Só usa termos que têm sinal e imagem."""
+    """Cria os quizzes de sinal, termo e 3D (idempotente, por slug). Só usa termos que têm sinal, imagem e estrutura no atlas."""
     stamp = iso(now())
+    for old in SINAIS_ANTIGOS:   # versão anterior (só imagens), substituída
+        r = conn.execute("SELECT id FROM quizzes WHERE slug = ? AND institution_id IS NULL", (old,)).fetchone()
+        if r and not conn.execute("SELECT 1 FROM attempts WHERE quiz_id = ?", (r["id"],)).fetchone():
+            conn.execute("DELETE FROM quizzes WHERE id = ?", (r["id"],))
     system_id = {r["slug"]: r["id"] for r in conn.execute("SELECT id, slug FROM systems")}
     terms = {r["slug"]: r for r in conn.execute("SELECT id, slug, name_pt FROM terms")}
     for system, slug, title, slugs in SINAIS_QUIZZES:
         if conn.execute("SELECT 1 FROM quizzes WHERE slug = ?", (slug,)).fetchone():
             continue
-        ok = [s for s in slugs if s in terms and _term_sign(conn, terms[s]["id"]) and _term_image(conn, terms[s]["id"])]
+        ok = [s for s in slugs if s in terms and _term_sign(conn, terms[s]["id"]) and _term_image(conn, terms[s]["id"]) and _term_structure(conn, terms[s]["id"])]
         if len(ok) < 4:
             continue
         qid_quiz = conn.execute(
             """INSERT INTO quizzes (slug, title, description, system_id, lesson_id, pass_percent, shuffle, institution_id, published, created_at, updated_at)
                VALUES (?,?,?,?,NULL,60,1,NULL,1,?,?)""",
-            (slug, title, "Ligue o sinal em LIBRAS do termo à imagem dele, e a imagem ao sinal. Os vídeos de hoje são de demonstração: mostram o nome do termo, mas não são sinais em LIBRAS.", system_id[system], stamp, stamp)).lastrowid
-        for pos, main in enumerate(ok[:6], 1):
-            mode = "sinal_imagem" if pos % 2 else "imagem_sinal"
-            others = [s for s in ok if s != main]
-            others = [others[(ok.index(main) + k) % len(others)] for k in range(1, 4)]
-            prompt = "Veja o sinal em LIBRAS. Qual imagem representa o mesmo termo?" if mode == "sinal_imagem" else "Veja a imagem. Qual sinal em LIBRAS representa o mesmo termo?"
+            (slug, title, "Perguntas sobre o sinal em LIBRAS e o termo: ligue o sinal ao nome, o nome ao sinal, e use o modelo 3D e as imagens. Os vídeos de hoje são de demonstração: mostram o nome do termo, mas não são sinais em LIBRAS.",
+             system_id[system], stamp, stamp)).lastrowid
+        for pos, mode in enumerate(SINAIS_ORDEM, 1):
+            main = ok[(pos - 1) % len(ok)]
+            idx = ok.index(main)
+            others = [ok[(idx + k) % len(ok)] for k in range(1, 4)]
             qid = conn.execute(
                 "INSERT INTO questions (quiz_id, position, kind, prompt, explanation, term_id, media_mode) VALUES (?,?,?,?,?,?,?)",
-                (qid_quiz, pos, "unica", prompt, f"O termo correto é “{terms[main]['name_pt']}”. Veja o sinal e a imagem dele no glossário.", terms[main]["id"], mode)).lastrowid
+                (qid_quiz, pos, "unica", SINAIS_ENUNCIADOS[mode].format(nome=terms[main]["name_pt"]),
+                 f"O termo correto é “{terms[main]['name_pt']}”. Veja o sinal, a imagem e a estrutura 3D dele no glossário e no atlas.", terms[main]["id"], mode)).lastrowid
             order = others[:]
             order.insert((pos * 3) % 4, main)   # a resposta certa muda de posição de uma pergunta para a outra
             _write_question(conn, qid, [(terms[s]["name_pt"], s == main, terms[s]["id"]) for s in order])
@@ -1160,4 +1222,7 @@ def export_static(conn):
     out["api/quizzes"] = [quiz_summary(conn, r, None) for r in rows]
     for r in rows:
         out[f"api/quizzes/{r['slug']}"] = quiz_detail(conn, r["slug"], None, with_answers=True)
+        for q in conn.execute("SELECT id, term_id, media_mode FROM questions WHERE quiz_id = ? AND media_mode != 'texto'", (r["id"],)):
+            if MEDIA_MODES[q["media_mode"]][0] == "modelo":
+                out[f"api/quizzes/{r['slug']}/perguntas/{q['id']}/modelo"] = _anon_model(conn, q["term_id"])
     return out

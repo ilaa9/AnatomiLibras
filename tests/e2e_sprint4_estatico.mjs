@@ -22,7 +22,7 @@ t("static: correção local",/\d+ de 6/.test(await p.locator(".resultado").inner
 t("static: correção mostra o sinal do termo (demonstração)",(await p.locator(".correcao .pergunta-libras video").count())>=1 && /não é um sinal em LIBRAS/.test(await p.locator(".correcao .pergunta-libras").first().innerText()));
 await p.goto(U+"/quizzes.html#/quiz/esqueleto-axial-quiz"); await p.waitForSelector("fieldset");
 t("static: pergunta avisa situação da LIBRAS",(await p.locator(".aviso-libras").count())===6);
-await p.goto(U+"/quizzes.html#/quiz/sinais-imagens-musculos"); await p.waitForSelector(".assoc-opcoes");
+await p.goto(U+"/quizzes.html#/quiz/sinais-termos-musculos"); await p.waitForSelector(".assoc-opcoes");
 t("static: associação sinal e imagem",(await p.locator(".assoc-opcao img").count())>=4 && (await p.locator(".assoc-opcao video").count())>=4);
 for(let i=0;i<6;i++) await p.locator("fieldset").nth(i).locator("input").first().check();
 await p.click('button[type="submit"]'); await p.waitForSelector(".correcao");

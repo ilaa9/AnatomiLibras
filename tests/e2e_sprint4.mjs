@@ -143,11 +143,16 @@ t("professor cria pergunta de associação sinal e imagem", true);
 
 // --- visitante: quiz de associação sinal e imagem
 const as = await nova(390);
-await as.goto(URL + "/quizzes.html#/quiz/sinais-imagens-esqueleto");
+await as.goto(URL + "/quizzes.html#/quiz/sinais-termos-esqueleto");
 await as.waitForSelector(".assoc-opcoes");
-t("associação: 6 perguntas com sinal e imagem", (await as.locator("fieldset").count()) === 6 && (await as.locator(".assoc-enunciado video").count()) >= 1 && (await as.locator(".assoc-enunciado img").count()) >= 1);
-t("associação: opções com imagens e vídeos", (await as.locator(".assoc-opcao img").count()) >= 4 && (await as.locator(".assoc-opcao video").count()) >= 4);
-t("associação: nome do termo não aparece antes de responder", !/Crânio|Fêmur|Úmero/.test(await as.locator("#quiz-form").innerText()));
+t("sinal e termo: 6 perguntas (vídeo, 3D, imagem e texto)", (await as.locator("fieldset").count()) === 6 && (await as.locator(".assoc-enunciado video").count()) >= 2 && (await as.locator(".assoc-enunciado img").count()) >= 1 && (await as.locator(".assoc-3d canvas").count()) === 2);
+t("alternativas em imagem, em vídeo e em texto", (await as.locator(".assoc-opcao img").count()) >= 4 && (await as.locator(".assoc-opcao video").count()) >= 8 && (await as.locator(".assoc-texto").count()) >= 8);
+await as.locator(".assoc-3d canvas").first().scrollIntoViewIfNeeded(); await as.waitForTimeout(1500);
+const cores = await as.locator(".assoc-3d canvas").first().evaluate((c) => { const x = c.getContext("2d"); const d = x.getImageData(0, 0, c.width, c.height).data; const set = new Set(); for (let i = 0; i < d.length; i += 4 * 37) set.add(d[i] + "," + d[i + 1] + "," + d[i + 2]); return set.size; });
+t("modelo 3D desenhado com a estrutura destacada", cores > 6);
+await as.click('.assoc-3d button[aria-label="Girar para a direita"]');
+t("controles do modelo 3D funcionam sem erro", true);
+t("vídeos das alternativas são anônimos (Opção N)", /^Opção \d/.test(await as.locator(".assoc-opcao video").first().getAttribute("aria-label")));
 await as.locator(".assoc-opcao img").first().scrollIntoViewIfNeeded(); await as.waitForTimeout(800);
 const imgs = await as.locator(".assoc-opcao img").first().evaluate((i) => i.complete && i.naturalWidth > 0);
 t("associação: imagem carrega", imgs);

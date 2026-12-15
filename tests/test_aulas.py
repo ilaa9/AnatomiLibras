@@ -568,22 +568,64 @@ def test_recognize_the_sign_question_needs_a_real_sign_and_hides_the_term(app):
 
 
 # ------------------------------------------------ associação entre sinal em LIBRAS e imagem
-def test_sign_image_quizzes_are_seeded_and_do_not_leak_the_term(app):
+def test_sign_term_3d_quizzes_are_seeded_with_all_six_modes_and_do_not_leak(app):
     quizzes = {q["slug"]: q for q in anonimo(app).get("/api/quizzes").json}
-    assert {"sinais-imagens-esqueleto", "sinais-imagens-musculos", "sinais-imagens-coracao-vasos"} <= set(quizzes)
-    q = anonimo(app).get("/api/quizzes/sinais-imagens-esqueleto").json
-    modes = [x["media_mode"] for x in q["questions"]]
-    assert set(modes) == {"sinal_imagem", "imagem_sinal"}
+    assert {"sinais-termos-esqueleto", "sinais-termos-musculos", "sinais-termos-coracao-vasos"} <= set(quizzes)
+    assert "sinais-imagens-esqueleto" not in quizzes   # versão anterior substituída
+    q = anonimo(app).get("/api/quizzes/sinais-termos-esqueleto").json
+    by = {x["media_mode"]: x for x in q["questions"]}
+    assert set(by) == {"sinal_termo", "termo_sinal", "modelo_termo", "modelo_sinal", "sinal_imagem", "imagem_sinal"}
+    assert all(len(x["options"]) == 4 for x in q["questions"])
+    # sinal -> termo: enunciado em vídeo, alternativas em texto
+    assert by["sinal_termo"]["prompt_media"]["type"] == "video" and by["sinal_termo"]["prompt_media"]["url"].endswith("/midia")
+    assert all(o["media"] is None for o in by["sinal_termo"]["options"])
+    # termo -> sinal: alternativas em vídeo; o enunciado já traz o termo
+    assert by["termo_sinal"]["prompt_media"] is None and all(o["media"]["type"] == "video" for o in by["termo_sinal"]["options"])
+    # modelo 3D
+    assert by["modelo_termo"]["prompt_media"]["type"] == "modelo" and by["modelo_termo"]["prompt_media"]["url"].endswith("/modelo")
+    assert all(o["media"]["type"] == "video" and o["media"]["url"].endswith("/midia") for o in by["modelo_sinal"]["options"])
     for x in q["questions"]:
-        assert x["prompt_media"]["url"].endswith("/midia") and len(x["options"]) == 4
-        assert all(o["text"].startswith("Opção ") and o["media"]["url"].endswith("/midia") for o in x["options"])
-    text = str(q)
-    assert "cranio" not in text and "femur" not in text and "correct" not in text and "Crânio" not in text   # nada revela a resposta
+        urls = [o["media"]["url"] for o in x["options"] if o["media"]] + ([x["prompt_media"]["url"]] if x["prompt_media"] else [])
+        assert not any(w in u for u in urls for w in ("cranio", "femur", "aorta", "umero"))
+        if x["media_mode"] != "termo_sinal":
+            assert "correct" not in str(x)
+    for x in (by["sinal_imagem"], by["imagem_sinal"], by["termo_sinal"], by["modelo_sinal"]):
+        assert all(o["text"].startswith("Opção ") for o in x["options"])
+
+
+def test_3d_model_endpoint_is_anonymous_and_highlights_a_structure(app):
+    c = anonimo(app)
+    q = c.get("/api/quizzes/sinais-termos-esqueleto").json["questions"]
+    m = next(x for x in q if x["media_mode"] == "modelo_termo")
+    r = c.get("/" + m["prompt_media"]["url"])
+    assert r.status_code == 200 and r.headers["Cache-Control"] == "no-store"
+    data = r.json
+    assert data["target"] in {s["slug"] for s in data["structures"]} and len(data["structures"]) > 5
+    assert all(s["name"] == "Estrutura" and s["slug"].startswith("e") and s["geometry"] for s in data["structures"])
+    assert "Crânio" not in r.get_data(as_text=True) and "femur" not in r.get_data(as_text=True)
+    sinal = next(x for x in q if x["media_mode"] == "sinal_termo")
+    assert c.get("/" + sinal["prompt_media"]["url"].replace("/midia", "/modelo")).status_code == 404   # só perguntas com modelo
+    assert c.get("/api/quizzes/sinais-termos-esqueleto/perguntas/999999/modelo").status_code == 404
+
+
+def test_professor_creates_sign_term_and_3d_questions(app):
+    p = professor(app)
+    slug = p.post("/api/conteudo/quizzes", json=QUIZ, headers=H).json["slug"]
+    base = {"tipo": "unica", "enunciado": "Pergunta de teste sobre o termo.", "explicacao": "Veja o termo no glossário.", "termo": "femur", "distratores": ["umero", "tibia"]}
+    for mode in ("sinal_termo", "termo_sinal", "modelo_termo", "modelo_sinal"):
+        r = p.post(f"/api/conteudo/quizzes/{slug}/perguntas", json={**base, "midia": mode}, headers=H)
+        assert r.status_code == 201, (mode, r.json)
+        assert r.json["questions"][-1]["media_mode"] == mode
+    with dbm.connect(app.config["DB_PATH"]) as conn:   # termo sem estrutura no atlas não serve para pergunta em 3D
+        conn.execute("UPDATE structures SET term_id = NULL WHERE term_id = (SELECT id FROM terms WHERE slug = 'tibia')")
+        conn.commit()
+    assert p.post(f"/api/conteudo/quizzes/{slug}/perguntas", json={**base, "midia": "sinal_termo", "distratores": ["umero", "tibia"]}, headers=H).status_code == 201  # termos em texto não exigem 3D
+    assert p.post(f"/api/conteudo/quizzes/{slug}/perguntas", json={**base, "midia": "modelo_termo", "termo": "tibia", "distratores": ["umero"]}, headers=H).status_code == 422
 
 
 def test_association_media_routes_serve_files_and_hide_nothing_else(app):
     c = anonimo(app)
-    q = c.get("/api/quizzes/sinais-imagens-esqueleto").json["questions"]
+    q = c.get("/api/quizzes/sinais-termos-esqueleto").json["questions"]
     sinal = next(x for x in q if x["media_mode"] == "sinal_imagem")
     imagem = next(x for x in q if x["media_mode"] == "imagem_sinal")
     r = c.get("/" + sinal["prompt_media"]["url"])
@@ -591,22 +633,22 @@ def test_association_media_routes_serve_files_and_hide_nothing_else(app):
     assert c.get("/" + sinal["options"][0]["media"]["url"]).mimetype in ("image/jpeg", "image/png")
     assert c.get("/" + imagem["prompt_media"]["url"]).mimetype in ("image/jpeg", "image/png")
     assert c.get("/" + imagem["options"][0]["media"]["url"]).mimetype == "video/mp4"
-    assert c.get("/api/quizzes/sinais-imagens-esqueleto/perguntas/999999/midia").status_code == 404
-    assert c.get(f"/api/quizzes/sinais-imagens-esqueleto/perguntas/{sinal['id']}/opcoes/999999/midia").status_code == 404
+    assert c.get("/api/quizzes/sinais-termos-esqueleto/perguntas/999999/midia").status_code == 404
+    assert c.get(f"/api/quizzes/sinais-termos-esqueleto/perguntas/{sinal['id']}/opcoes/999999/midia").status_code == 404
     other = q[0]["id"] if q[0]["media_mode"] else None
     assert other
 
 
 def test_association_grading_and_correction_names_the_term(app):
     e = estudante(app)
-    q = e.get("/api/quizzes/sinais-imagens-esqueleto").json
+    q = e.get("/api/quizzes/sinais-termos-esqueleto").json
     right = {str(x["id"]): correct_for(app, x["id"]) for x in q["questions"]}
-    r = e.post("/api/quizzes/sinais-imagens-esqueleto/responder", json={"respostas": right}, headers=H).json
+    r = e.post("/api/quizzes/sinais-termos-esqueleto/responder", json={"respostas": right}, headers=H).json
     assert r["summary"]["percent"] == 100
     d = r["questions"][0]
     assert d["sign"]["status"] == "demonstracao" and d["image"]["alt"] and d["option_names"]
     wrong = {str(x["id"]): [o["id"] for o in x["options"] if o["id"] not in correct_for(app, x["id"])][:1] for x in q["questions"]}
-    r = e.post("/api/quizzes/sinais-imagens-esqueleto/responder", json={"respostas": wrong}, headers=H).json
+    r = e.post("/api/quizzes/sinais-termos-esqueleto/responder", json={"respostas": wrong}, headers=H).json
     assert r["summary"]["score"] == 0
     positions = set()
     for x in q["questions"]:
