@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="anatomilibras-modo" content="estatico">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Videoaulas — AnatomiLibras</title>
+  <meta name="description" content="Videoaulas curtas de Anatomia Humana com capítulos, legendas, transcrição e janela de LIBRAS.">
+  <link rel="icon" href="static/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="static/css/style.css?v=0.8.0">
+</head>
+<body>
+  <a class="skip" href="#principal">Pular para o conteúdo</a>
+
+  <!-- layout:topo -->
+  <header class="topo">
+    <a class="marca" href="index.html"><img src="static/img/logo.svg" alt="" width="40" height="40"><span>AnatomiLibras</span></a>
+    <nav aria-label="Principal">
+      <ul class="menu">
+        <li><a href="index.html">Início</a></li>
+        <li><a href="atlas.html">Atlas 3D</a></li>
+        <li><a href="glossario.html">Glossário</a></li>
+        <li><a href="aulas.html" aria-current="page">Videoaulas</a></li>
+        <li><a href="quizzes.html">Quizzes</a></li>
+        <li><a href="suporte.html">Suporte</a></li>
+        <li><a href="entrar.html" id="nav-conta" class="menu-conta">Entrar</a></li>
+      </ul>
+    </nav>
+  </header>
+  <!-- /layout:topo -->
+
+  <main id="principal" tabindex="-1">
+    <div id="vista-lista">
+      <h1>Videoaulas</h1>
+      <p class="intro">
+        Aulas curtas de Anatomia Humana, com capítulos, legendas, transcrição em texto e uma janela reservada para a interpretação em LIBRAS.
+        Cada aula mostra com clareza o que já está disponível e o que ainda é demonstração.
+      </p>
+      <p class="aviso" id="aviso-aulas">
+        <strong>Importante:</strong> os vídeos desta versão são <strong>de demonstração</strong>: cartões com os capítulos, sem narração e sem sinais em LIBRAS.
+        A janela de LIBRAS só será preenchida com gravações validadas por pessoas surdas e especialistas.
+      </p>
+
+      <form id="form-busca" role="search" class="busca busca-3" autocomplete="off">
+        <div class="campo">
+          <label for="busca">Buscar aula</label>
+          <input id="busca" type="search" placeholder="Ex.: coluna vertebral">
+        </div>
+        <div class="campo">
+          <label for="filtro-sistema">Sistema do corpo</label>
+          <select id="filtro-sistema"><option value="">Todos os sistemas</option></select>
+        </div>
+        <div class="campo">
+          <label for="filtro-nivel">Nível</label>
+          <select id="filtro-nivel">
+            <option value="">Todos os níveis</option>
+            <option value="introdutorio">Introdutório</option>
+            <option value="intermediario">Intermediário</option>
+            <option value="avancado">Avançado</option>
+          </select>
+        </div>
+      </form>
+      <p id="contagem" class="ajuda" role="status"></p>
+      <ul id="aulas" class="aulas"></ul>
+    </div>
+
+    <div id="vista-aula" hidden>
+      <p><a id="voltar" href="#/">← Voltar às videoaulas</a></p>
+      <article id="aula"></article>
+    </div>
+  </main>
+
+  <!-- layout:rodape -->
+  <footer class="rodape">
+    <div class="rodape-grade">
+      <div>
+        <p class="rodape-marca">AnatomiLibras</p>
+        <p>Anatomia Humana e LIBRAS, com acessibilidade desde o início. Projeto em desenvolvimento: os sinais só aparecem depois de validados por pessoas surdas e especialistas.</p>
+      </div>
+      <nav aria-label="Rodapé">
+        <ul class="rodape-links">
+          <li><a href="privacidade.html">Privacidade (LGPD)</a></li>
+          <li><a href="suporte.html">Suporte e tutoriais</a></li>
+          <li><a href="admin.html">Gestão do glossário (equipe)</a></li>
+          <li><a href="conteudo.html">Gestão de aulas e quizzes (professores)</a></li>
+          <li><a href="https://github.com/ilaa9/AnatomiLibras" rel="noopener">Código no GitHub</a></li>
+        </ul>
+      </nav>
+      <p class="rodape-creditos">Modelos 3D esquemáticos próprios (CC0-1.0). Fontes Nunito e Fredoka, licença SIL OFL 1.1.</p>
+    </div>
+  </footer>
+  <!-- /layout:rodape -->
+
+  <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
+  <script type="module" src="static/js/aulas.js?v=0.8.0"></script>
+</body>
+</html>

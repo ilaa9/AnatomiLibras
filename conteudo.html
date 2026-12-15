@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="anatomilibras-modo" content="estatico">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gestão de aulas e quizzes — AnatomiLibras</title>
+  <meta name="description" content="Área de professores e administradores para criar videoaulas e quizzes.">
+  <link rel="icon" href="static/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="static/css/style.css?v=0.8.0">
+</head>
+<body>
+  <a class="skip" href="#principal">Pular para o conteúdo</a>
+
+  <!-- layout:topo -->
+  <header class="topo">
+    <a class="marca" href="index.html"><img src="static/img/logo.svg" alt="" width="40" height="40"><span>AnatomiLibras</span></a>
+    <nav aria-label="Principal">
+      <ul class="menu">
+        <li><a href="index.html">Início</a></li>
+        <li><a href="atlas.html">Atlas 3D</a></li>
+        <li><a href="glossario.html">Glossário</a></li>
+        <li><a href="aulas.html">Videoaulas</a></li>
+        <li><a href="quizzes.html">Quizzes</a></li>
+        <li><a href="suporte.html">Suporte</a></li>
+        <li><a href="entrar.html" id="nav-conta" class="menu-conta">Entrar</a></li>
+      </ul>
+    </nav>
+  </header>
+  <!-- /layout:topo -->
+
+  <main id="principal" tabindex="-1">
+    <h1>Gestão de videoaulas e quizzes</h1>
+    <div id="carregando" role="status">Carregando…</div>
+    <div id="sem-acesso" hidden>
+      <p>Esta área é para professores e administradores. Entre com a sua conta para continuar.</p>
+      <p><a class="botao" href="entrar.html">Entrar</a></p>
+    </div>
+    <div id="area" hidden>
+      <p class="intro">
+        Crie conteúdo para a sua instituição. O que você criar começa como <strong>rascunho</strong> e só aparece para os estudantes depois de publicado.
+        O conteúdo da plataforma é somente leitura.
+      </p>
+      <div id="status-acao" class="ok" role="status" hidden></div>
+      <div class="abas" role="group" aria-label="O que gerenciar">
+        <button type="button" id="aba-aulas" aria-pressed="true">Videoaulas</button>
+        <button type="button" id="aba-quizzes" aria-pressed="false">Quizzes</button>
+      </div>
+      <div id="painel-aulas"></div>
+      <div id="painel-quizzes" hidden></div>
+    </div>
+  </main>
+
+  <!-- layout:rodape -->
+  <footer class="rodape">
+    <div class="rodape-grade">
+      <div>
+        <p class="rodape-marca">AnatomiLibras</p>
+        <p>Anatomia Humana e LIBRAS, com acessibilidade desde o início. Projeto em desenvolvimento: os sinais só aparecem depois de validados por pessoas surdas e especialistas.</p>
+      </div>
+      <nav aria-label="Rodapé">
+        <ul class="rodape-links">
+          <li><a href="privacidade.html">Privacidade (LGPD)</a></li>
+          <li><a href="suporte.html">Suporte e tutoriais</a></li>
+          <li><a href="admin.html">Gestão do glossário (equipe)</a></li>
+          <li><a href="conteudo.html">Gestão de aulas e quizzes (professores)</a></li>
+          <li><a href="https://github.com/ilaa9/AnatomiLibras" rel="noopener">Código no GitHub</a></li>
+        </ul>
+      </nav>
+      <p class="rodape-creditos">Modelos 3D esquemáticos próprios (CC0-1.0). Fontes Nunito e Fredoka, licença SIL OFL 1.1.</p>
+    </div>
+  </footer>
+  <!-- /layout:rodape -->
+
+  <div id="anuncio" class="sr-only" role="status" aria-live="polite"></div>
+  <script type="module" src="static/js/conteudo.js?v=0.8.0"></script>
+</body>
+</html>

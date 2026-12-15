@@ -1,7 +1,7 @@
 // Painéis do estudante, do professor e do administrador institucional (Sprint 5).
 // Em servidor: dados reais da conta conectada. Na versão estática: exemplos com dados FICTÍCIOS (?demo=perfil).
-import { $, el, ESTATICO, enviar, announce } from "./common.js?v=0.7.0";
-import { graficoLinha, graficoBarrasVertical, barras, tabela } from "./charts.js?v=0.7.0";
+import { $, el, ESTATICO, enviar, announce } from "./common.js?v=0.8.0";
+import { graficoLinha, graficoBarrasVertical, barras, tabela } from "./charts.js?v=0.8.0";
 
 const DEMO = ESTATICO ? (new URLSearchParams(location.search).get("demo") || "estudante") : null;
 const raiz = $("painel");
@@ -43,6 +43,18 @@ function viewEstudante(d) {
   f.append(secao("h-res", "Seu resumo", cartoes(
     cartao(r.termos, "termos do glossário vistos"), cartao(r.estruturas, "estruturas do atlas vistas"),
     cartao(r.atividades, "atividades concluídas"), cartao(pct(r.media), "média nas atividades"))));
+  const ap = d.aprendizagem;
+  if (ap) {
+    const sec = secao("h-apr", "Videoaulas e quizzes", cartoes(
+      cartao(`${ap.aulas_concluidas}/${ap.aulas_total}`, "videoaulas concluídas"), cartao(`${ap.quizzes_aprovados}/${ap.quizzes_total}`, "quizzes aprovados"),
+      cartao(ap.tentativas, "tentativas em quizzes")));
+    if (ap.continuar.length) {
+      sec.append(el("h3", { text: "Continuar de onde parou" }), el("ul", { class: "links" }, ...ap.continuar.map((c) =>
+        el("li", {}, el("a", { href: c.link, text: c.title }), el("span", { class: "ajuda", text: ` — parou em ${c.posicao_label}` })))));
+    }
+    sec.append(el("p", {}, el("a", { class: "botao", href: "aulas.html", text: "Ver videoaulas" }), " ", el("a", { class: "botao secundario", href: "quizzes.html", text: "Fazer um quiz" })));
+    f.append(sec);
+  }
   f.append(secao("h-atalho", "Acesso rápido", el("ul", { class: "links" },
     ...d.atalhos.map((a) => el("li", {}, a.link ? el("a", { href: a.link, text: a.nome }) : el("span", { class: "ajuda", text: a.nome }))))));
   const comTermos = d.por_sistema.filter((s) => s.termos_total > 0);
@@ -54,7 +66,7 @@ function viewEstudante(d) {
     evo.append(detalhes("Ver os resultados em tabela", tabela("Atividades concluídas", ["Atividade", "Tema", "Pontos", "Data"],
       d.atividades.map((a) => [a.atividade, a.tema, `${a.pontos}/${a.maximo} (${a.percentual}%)`, dataBr(a.em)]))));
   } else {
-    evo.append(vazio("Você ainda não concluiu atividades. Os quizzes e as atividades de associação chegam na Sprint 4; seus resultados aparecerão aqui."));
+    evo.append(vazio("Você ainda não concluiu atividades. Faça um quiz e o resultado aparece aqui."), el("p", {}, el("a", { href: "quizzes.html", text: "Ir para os quizzes" })));
   }
   f.append(evo);
   const rec = secao("h-rec", "Acessados recentemente");
@@ -69,6 +81,34 @@ function viewEstudante(d) {
 }
 
 // -------------------------------------------------------------------- professor
+// Quizzes e videoaulas da turma (Sprint 4): média, aprovação e as perguntas que mais derrubam a turma.
+async function carregarAtividades(alvo, turma) {
+  let a;
+  try {
+    a = await dados("painel-professor-atividades", `api/painel/professor/atividades${turma ? `?turma=${turma}` : ""}`);
+  } catch (err) {
+    alvo.replaceChildren(vazio(`Não foi possível carregar as atividades: ${err.message}`));
+    return;
+  }
+  const quizzes = secao("h-quizzes", "Quizzes da turma");
+  const comDados = a.quizzes.filter((q) => q.tentativas > 0);
+  if (!comDados.length) {
+    quizzes.append(vazio("Ainda não há tentativas em quizzes nesta turma."));
+  } else {
+    quizzes.append(tabela("Desempenho por quiz", ["Quiz", "Tentativas", "Estudantes", "Média", "Aprovados"],
+      comDados.map((q) => [q.titulo, q.tentativas, `${q.estudantes} de ${a.estudantes}`, pct(q.media), `${q.aprovados} (nota ${q.aprovacao}%)`])));
+    for (const q of comDados) {
+      const dif = q.perguntas.filter((p) => p.acertos !== null);
+      quizzes.append(detalhes(`Perguntas que mais erram — ${q.titulo}`, tabela("Percentual de acertos por pergunta, da mais difícil para a mais fácil",
+        ["Pergunta", "Respostas", "Acertos"], dif.map((p) => [p.enunciado, p.respostas, `${p.acertos}%${p.acertos < 60 ? " — precisa de reforço" : ""}`]))));
+    }
+  }
+  const aulas = secao("h-aulas", "Videoaulas da turma", a.aulas.length
+    ? tabela("Progresso nas videoaulas", ["Videoaula", "Concluíram", "Em andamento"], a.aulas.map((x) => [x.titulo, `${x.concluida} de ${a.estudantes}`, x.em_andamento]))
+    : vazio("Nenhuma videoaula disponível."));
+  alvo.replaceChildren(quizzes, aulas);
+}
+
 function viewProfessor(d, aoMudarTurma, titulo = "Painel da turma") {
   const f = el("div", {});
   if (!d.turmas.length) {
@@ -98,9 +138,15 @@ function viewProfessor(d, aoMudarTurma, titulo = "Painel da turma") {
         d.estudantes.map((e) => [e.nome, e.acessos, e.termos, e.estruturas, e.atividades, pct(e.media), dataHora(e.ultimo_acesso)]))
       : vazio("Nenhum estudante nesta turma ainda. Compartilhe o código da turma para que eles se cadastrem.")));
   }
+  if (d.turma) {
+    const alvoAtv = el("div", {});
+    f.append(alvoAtv);
+    carregarAtividades(alvoAtv, d.turma.id);
+  }
   f.append(secao("h-mat", "Materiais disponíveis na plataforma",
     tabela("Conteúdos por sistema", ["Sistema", "Termos no glossário", "Estruturas no atlas"], d.materiais.map((m) => [m.sistema, m.termos, m.estruturas])),
-    el("p", {}, el("a", { href: "atlas.html", text: "Abrir o atlas 3D" }), " · ", el("a", { href: "glossario.html", text: "Abrir o glossário" }))));
+    el("p", {}, el("a", { href: "atlas.html", text: "Abrir o atlas 3D" }), " · ", el("a", { href: "glossario.html", text: "Abrir o glossário" }), " · ",
+      el("a", { href: "aulas.html", text: "Ver as videoaulas" }), " · ", el("a", { href: "conteudo.html", text: "Criar aulas e quizzes" }))));
   return f;
 }
 
