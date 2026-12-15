@@ -238,7 +238,7 @@ function secaoPerguntas(q) {
   const ol = el("ol", {});
   for (const p of q.questions) {
     const certas = p.options.filter((o) => p.correct.includes(o.id)).map((o) => o.text).join("; ");
-    ol.append(el("li", { class: "linha-item" }, el("strong", { text: p.prompt }), el("br"), el("span", { class: "ajuda", text: `${p.kind_label} · Correta: ${certas}` }),
+    ol.append(el("li", { class: "linha-item" }, el("strong", { text: p.prompt }), el("br"), el("span", { class: "ajuda", text: `${p.kind_label} · Correta: ${certas} · LIBRAS: ${p.libras.status === "sem_video" ? "não gravada" : p.libras.status === "validado" ? "validada" : "provisória"}${p.show_sign ? " · reconhecer o sinal" : ""}` }),
       el("div", { class: "acoes" }, botao("Editar pergunta", () => formPergunta(q, p, raiz)),
         botao("Excluir pergunta", () => { if (confirm("Excluir esta pergunta?")) recarregar(() => chamar("DELETE", `api/conteudo/quizzes/${q.slug}/perguntas/${p.id}`), "Pergunta excluída."); }))));
   }
@@ -270,21 +270,52 @@ function formPergunta(q, p, raiz) {
   const form = el("form", { class: "editor", id: "form-pergunta", novalidate: true }, el("h4", { text: p ? "Editar pergunta" : "Nova pergunta" }),
     campo("p-tipo", "Tipo de pergunta", tipo), campo("p-enunciado", "Enunciado", area("p-enunciado", p?.prompt, 3)), vf, blocoOps,
     campo("p-explicacao", "Explicação da resposta (aparece depois da correção)", area("p-explicacao", p?.explanation, 3)),
-    campo("p-termo", "Termo do glossário para revisão (opcional)", escolha("p-termo", [["", "Nenhum"], ...termos.map((t) => [t.slug, t.name])], p?.term?.slug || "")));
+    campo("p-termo", "Termo do glossário (revisão e sinal)", escolha("p-termo", [["", "Nenhum"], ...termos.map((t) => [t.slug, t.name])], p?.term?.slug || ""),
+      "Depois de responder, o estudante vê o sinal deste termo em LIBRAS, com a situação do sinal."),
+    marcador("p-mostrar-sinal", "Mostrar o sinal do termo no enunciado (pergunta de reconhecer o sinal)", p?.show_sign));
+  form.querySelector("#p-mostrar-sinal").closest(".campo").append(el("p", { class: "ajuda", text: "Só funciona se o termo tiver um sinal provisório ou validado no glossário. Vídeo de demonstração não pode ser usado. Escreva no enunciado algo como “Qual termo este sinal representa?” e não cite o nome do termo." }));
   form.append(el("p", {}, el("button", { type: "submit", class: "botao", text: "Salvar pergunta" }), " ", botao("Cancelar", () => alvo.replaceChildren(), "botao secundario")));
   if (p?.kind === "verdadeiro_falso") (p.correct[0] === p.options[0].id ? form.querySelector("#vf-v") : form.querySelector("#vf-f")).checked = true;
   mostrar();
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     lerOps();
-    const corpo = { tipo: $("p-tipo").value, enunciado: $("p-enunciado").value, explicacao: $("p-explicacao").value, termo: $("p-termo").value || null };
+    const corpo = { tipo: $("p-tipo").value, enunciado: $("p-enunciado").value, explicacao: $("p-explicacao").value, termo: $("p-termo").value || null, mostrar_sinal: $("p-mostrar-sinal").checked };
     if (ehVF()) corpo.verdadeiro = form.querySelector("#vf-v").checked ? true : form.querySelector("#vf-f").checked ? false : null;
     else corpo.opcoes = ops;
     const r = await tentar(() => (p ? chamar("PUT", `api/conteudo/quizzes/${q.slug}/perguntas/${p.id}`, corpo) : chamar("POST", `api/conteudo/quizzes/${q.slug}/perguntas`, corpo)), "Pergunta salva.");
     if (r) { await carregarQuizzes(); editarQuiz(q.slug); }
   });
   alvo.replaceChildren(form);
+  if (p) alvo.append(midiaPergunta(q, p));
   form.scrollIntoView({ block: "nearest" });
+}
+
+// Pergunta interpretada em LIBRAS: mesmas regras da janela de LIBRAS das aulas (provisória; só o administrador valida).
+function midiaPergunta(q, p) {
+  const base = `api/conteudo/quizzes/${q.slug}/perguntas/${p.id}/libras`;
+  const recarregar = async (fn, ok) => { const r = await tentar(fn, ok); if (r) { await carregarQuizzes(); editarQuiz(q.slug); } };
+  const admin = usuario.perfil === "administrador";
+  const l = p.libras;
+  const sec = el("section", { class: "editor", "aria-labelledby": "h-pl" }, el("h4", { id: "h-pl", text: "Esta pergunta em LIBRAS" }),
+    el("p", {}, el("strong", { text: "Situação: " }), l.label, l.status === "validado" ? ` (validado por ${l.validated_by}, ${l.validator_label})` : ""),
+    el("p", { class: "ajuda", text: "Envie um vídeo MP4 com a pergunta interpretada em LIBRAS. Ele aparece junto do enunciado. Entra sempre como provisório." }));
+  const f = el("input", { type: "file", id: "pl-arquivo", accept: "video/mp4" });
+  sec.append(campo("pl-arquivo", "Vídeo da pergunta em LIBRAS", f),
+    botao("Enviar como provisório", () => f.files[0] ? recarregar(() => enviarArquivo(base, f.files[0], { estado: "provisorio" }), "Pergunta em LIBRAS enviada como provisória.") : status("Escolha um arquivo MP4.", true), "botao"));
+  if (l.video_url) {
+    if (admin) {
+      const por = entrada("pl-por", "", "text", { maxlength: "120" });
+      const perfil = escolha("pl-perfil", [["pessoa_surda", "Pessoa surda"], ["especialista_libras", "Especialista em LIBRAS"], ["ambos", "Pessoa surda e especialista em LIBRAS"]]);
+      sec.append(el("fieldset", {}, el("legend", { text: "Registrar validação (somente administrador)" }), campo("pl-por", "Nome de quem validou", por), campo("pl-perfil", "Perfil de quem validou", perfil),
+        botao("Marcar como validada", () => recarregar(() => chamar("PUT", base, { estado: "validado", validado_por: por.value, perfil_validador: perfil.value }), "Validação registrada."), "botao")));
+      if (l.status === "validado") sec.append(botao("Voltar para provisória", () => recarregar(() => chamar("PUT", base, { estado: "provisorio" }), "Marcada como provisória.")));
+    } else {
+      sec.append(el("p", { class: "ajuda", text: "Só o administrador da instituição registra a validação por pessoas surdas e especialistas." }));
+    }
+    sec.append(" ", botao("Remover vídeo", () => recarregar(() => chamar("DELETE", base), "Vídeo removido.")));
+  }
+  return sec;
 }
 
 // ================================================================== início
