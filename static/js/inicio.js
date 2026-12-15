@@ -1,5 +1,5 @@
 // Página inicial: mantém links antigos do atlas (index.html#/atlas/...) e ajusta o convite de acordo com a conta.
-import { $, quemSou, ESTATICO } from "./common.js?v=0.8.0";
+import { $, quemSou, ESTATICO } from "./common.js?v=0.8.1";
 
 if (location.hash.startsWith("#/atlas")) location.replace(`atlas.html${location.hash}`);
 

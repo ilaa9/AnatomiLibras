@@ -1,5 +1,5 @@
 // Gestão de videoaulas e quizzes por professores e administradores (Sprint 4).
-import { $, el, api, announce, quemSou, ESTATICO } from "./common.js?v=0.8.0";
+import { $, el, api, announce, quemSou, ESTATICO } from "./common.js?v=0.8.1";
 
 let usuario = null;
 let sistemas = [];

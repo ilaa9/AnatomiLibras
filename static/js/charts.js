@@ -1,5 +1,5 @@
 // Gráficos simples em SVG, sempre acompanhados de uma tabela com os mesmos dados (acessibilidade).
-import { el } from "./common.js?v=0.8.0";
+import { el } from "./common.js?v=0.8.1";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...kids) => {
